@@ -1,6 +1,8 @@
 import numpy as np
-from traceSkeleton import traceSkeleton
-from computeMATpropertyPerBranch import computeMATpropertyPerBranch
+
+from MLVcode.traceSkeleton import traceSkeleton
+from MLVcode.computeMATpropertyPerBranch import computeMATpropertyPerBranch
+
 
 def computeMATproperty(MAT, prop, skeletalBranches=None, K=5):
     """
@@ -33,17 +35,13 @@ def computeMATproperty(MAT, prop, skeletalBranches=None, K=5):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
+    if prop.lower() not in ("parallelism", "separation", "taper", "mirror"):
+        raise ValueError(f"Unknown property: {prop}")
     if skeletalBranches is None:
         skeletalBranches = traceSkeleton(MAT)
-
-    skeletonImageWithRating = np.zeros(MAT['skeleton'].shape)
-
-    for i in range(len(skeletalBranches)):
-        scores = computeMATpropertyPerBranch(skeletalBranches[i], prop, K)
-        skeletalBranches[i][prop] = scores
-        
-        # Convert branch coordinates (X, Y) to linear indices and update the image
-        curBranchInds = np.ravel_multi_index((skeletalBranches['Y'], skeletalBranches['X']), MAT['skeleton'].shape) # Check this line
-        skeletonImageWithRating[curBranchInds] = scores
-
-    return skeletonImageWithRating, skeletalBranches
+    ratings = np.zeros(np.shape(MAT["skeleton"]))
+    for branch in skeletalBranches:
+        scores = computeMATpropertyPerBranch(branch, prop, K)
+        branch[prop] = scores
+        ratings[np.ravel(branch["X"]), np.ravel(branch["Y"])] = scores
+    return ratings, skeletalBranches

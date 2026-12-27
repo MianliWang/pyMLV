@@ -1,6 +1,5 @@
 import numpy as np
-from scipy.ndimage import distance_transform_edt
-from MLVcode.is_outer_border_point import is_outer_border_point
+from scipy.ndimage import convolve
 
 
 def getOuterBoundary(binaryImage, background):
@@ -25,13 +24,7 @@ def getOuterBoundary(binaryImage, background):
             with 1's marking the boundary points and 0's elsewhere.
 
     Notes:
-    - The function uses an 8-neighborhood approach to identify boundary points.
-    - The outer boundary is defined as the set of non-background pixels that have at least 
-      one background pixel in their 8-neighborhood.
-    - 'result' contains the coordinates of the boundary points, while 'result2' is a binary 
-      image marking these points.
-    - Debug information such as the size of 'result' and the counter of boundary points 
-      is printed during execution.
+    - Each interior background pixel must have neighbours of both classes.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -45,22 +38,14 @@ def getOuterBoundary(binaryImage, background):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    m_Neighbors8 = np.array([[-1, -1], [-1, 0], [-1, 1],
-                             [0, -1], [0, 1],
-                             [1, -1], [1, 0], [1, 1]])
-    result2 = np.zeros(shape=binaryImage.shape)
-    m, n = binaryImage.shape
-    result = np.zeros(shape=(m * n, 2))
-    print("Result Size: ", result.shape)
-    counter = 0
-    for i in range(1, m - 1):
-        for j in range(1, n - 1):
-            if is_outer_border_point(binaryImage, i, j, m_Neighbors8, background):
-                result[counter][0] = i
-                result[counter][1] = j
-                result2[i][j] = 1
-                counter += 1
-    print("Counter: ", counter)
-    # result = result(1:counter-1,:); to python
-    result = result[:counter, :]
-    return result, result2
+    image = np.asarray(binaryImage)
+    if image.ndim != 2:
+        raise ValueError("getOuterBoundary expects a 2-D mask")
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    kernel[1, 1] = 0
+    count = convolve((image > background).astype(np.uint8), kernel, mode="constant")
+    boundary = (image == background) & (count > 0) & (count < 8)
+    # Exclude the frame, as in the reference loop over 2:m-1, 2:n-1.
+    boundary[:1, :] = boundary[-1:, :] = False
+    boundary[:, :1] = boundary[:, -1:] = False
+    return np.argwhere(boundary), boundary

@@ -1,19 +1,18 @@
 import numpy as np
-from tqdm import tqdm
 
 
 def computeAOF(D, IDX, sphere_points, epsilon):
     """
-    This function computes the gradient vector field with regard to a distance function.
+    Compute the sum of outward flux samples at each eligible pixel.
 
     Parameters:
     D (array_like): Distance map computed with respect to the binary image.
-    IDX (array_like): The index of the closest point to the boundary.
+    IDX (array_like): Zero-based, row-major indices from bwdist.
     sphere_points (array_like): Points on a sphere, used in the computation.
-    epsilon (float): A small value used to stabilize computations.
+    epsilon (float): Sampling radius in pixels.
 
     Returns:
-    array_like: Flux image, a 2D matrix with average outward flux values computed 
+    array_like: Flux image, a 2D matrix with summed outward flux values computed
     from the gradient vector field of a binary image.
 
     -----------------------------------------------------
@@ -41,43 +40,44 @@ def computeAOF(D, IDX, sphere_points, epsilon):
     Contact: aravind [dot] narayanan [at] utoronto [dot] ca
     -----------------------------------------------------
     """
+    D = np.asarray(D)
+    IDX = np.asarray(IDX)
+    normals = np.asarray(sphere_points, dtype=float)
+    if D.ndim != 2 or D.shape != IDX.shape:
+        raise ValueError("D and IDX must be matching 2-D arrays")
+    if not np.isfinite(epsilon) or epsilon <= 0:
+        raise ValueError("epsilon must be a positive radius")
+    if (normals.ndim != 2 or normals.shape[1] != 2
+            or not np.all(np.abs(normals) <= 1)):
+        raise ValueError("sphere_points must be an N-by-2 array of unit circle samples")
 
-    # Initialise Q
-    (m, n) = D.shape
-    nOfSamples = sphere_points.shape[0]
-
-    # For each point on the sphere create the normal vector
-    normals = np.zeros(sphere_points.shape)
-    fluxImage = np.zeros((m, n))
-
-    for t in range(nOfSamples):
-        normals[t, 0] = sphere_points[t, 0]
-        normals[t, 1] = sphere_points[t, 1]
-    
-    for i in tqdm(range(m)):
-        for j in range(n):
-            flux_value = 0
-            if D[i, j] > -1.5:
-                if i + 1 > epsilon and j + 1 > epsilon and i + 1 < m - epsilon and j + 1 < n - epsilon:
-                    # sum over dot product of normal and the gradient vector field (q-dot)
-                    for ind in range(nOfSamples):
-                        # A point on the sphere
-                        px = i + sphere_points[ind, 0] + 0.5
-                        py = j + sphere_points[ind, 1] + 0.5
-                        # the indices of the grid cell that sphere points fall into
-                        cI = int(px - 1)
-                        cJ = int(py - 1)
-
-                        bx, by = np.unravel_index(IDX[cI, cJ], D.shape)
-                        # The vector connect them
-                        qq = np.array([bx - px, by - py])
-                        d = np.linalg.norm(qq)
-                        if d != 0:
-                            qq /= d
-                        else:
-                            qq = 0
-                        flux_value += np.dot(qq, normals[ind])
-
-            fluxImage[i, j] = flux_value
-
-    return fluxImage
+    m, n = D.shape
+    flux = np.zeros(D.shape, dtype=float)
+    # Keep the original one-based pixel centers until indexing NumPy arrays.
+    # At half-pixel offsets the order of addition matters before floor().
+    i, j = np.ogrid[1:m+1, 1:n+1]
+    valid = ((D > -1.5) & np.isfinite(D)
+             & (i > epsilon) & (i < m - epsilon)
+             & (j > epsilon) & (j < n - epsilon))
+    # Bound intermediate arrays for multi-megapixel drawings. The nearest
+    # boundary lookup still uses the full image, including across strips.
+    strip_height = max(1, 65536 // max(1, n))
+    for start in range(0, m, strip_height):
+        rows, cols = np.nonzero(valid[start:start + strip_height])
+        if not rows.size:
+            continue
+        rows += start
+        i, j = rows + 1, cols + 1
+        total = np.zeros(rows.size)
+        for nx, ny in normals:
+            px = i + epsilon * nx + 0.5
+            py = j + epsilon * ny + 0.5
+            ci = np.floor(px).astype(np.intp) - 1
+            cj = np.floor(py).astype(np.intp) - 1
+            nearest = IDX[ci, cj]
+            dx, dy = nearest // n + 1 - px, nearest % n + 1 - py
+            length = np.hypot(dx, dy)
+            total += np.divide(dx * nx + dy * ny, length, out=np.zeros_like(length),
+                               where=(length > 0) & (nearest >= 0))
+        flux[rows, cols] = total
+    return flux

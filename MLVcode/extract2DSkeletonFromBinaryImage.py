@@ -1,32 +1,57 @@
 import numpy as np
-import math
-import cv2
 from scipy import ndimage
-from skimage import io
-from skimage import morphology
-from skimage.morphology import skeletonize
+
 from MLVcode.computeGradientVectorField import computeGradientVectorField
 from MLVcode.sample_sphere_2D import sample_sphere_2D
 from MLVcode.computeAOF import computeAOF
 
 
+# Zhang-Suen thinning with the eight neighbors numbered clockwise from north.
+# Encode each neighborhood once per pass and look up both deletion rules.
+_NEIGHBORS = np.array([[128, 1, 2], [64, 0, 4], [32, 16, 8]])
 
-def extract2DSkeletonFromBinaryImage(binaryImage,threshold):
+
+def _deletion_rules():
+    bits = (np.arange(256)[:, None] & (1 << np.arange(8))) != 0
+    count = bits.sum(axis=1)
+    transitions = (~bits & np.roll(bits, -1, axis=1)).sum(axis=1)
+    eligible = (count >= 2) & (count <= 6) & (transitions == 1)
+    north, east, south, west = bits[:, ::2].T
+    return (eligible & ~(north & east & south) & ~(east & south & west),
+            eligible & ~(north & east & west) & ~(north & south & west))
+
+
+_DELETE = _deletion_rules()
+
+
+def _thin(mask):
+    result = np.array(mask, dtype=bool, copy=True)
+    while True:
+        changed = False
+        for rule in _DELETE:
+            codes = ndimage.correlate(result, _NEIGHBORS, output=np.uint8, mode="constant")
+            remove = result & rule[codes]
+            if remove.any():
+                result[remove] = False
+                changed = True
+        if not changed:
+            return result
+
+
+def extract2DSkeletonFromBinaryImage(binaryImage, threshold):
     """
     Extracts a 2D skeleton from a binary image.
 
-    This function performs skeletonization on a binary image, yielding the average 
-    outward flux image, the skeleton image, a distance-transformed image, and a thinned 
-    binary image. The skeletonization process is influenced by the specified threshold.
+    This implementation applies Zhang-Suen thinning to both the input lines
+    and the thresholded flux. Pixel choices can differ from MATLAB bwmorph.
 
     Args:
-        binaryImage (numpy.ndarray): A binary image where the objects are marked with 1's and 
-        the background is marked with 0's.
+        binaryImage (numpy.ndarray): A 2-D mask with black (zero) lines on a nonzero background.
         threshold (float): A threshold value used in the skeletonization process.
 
     Returns:
         tuple: A tuple (fluxImage, skeletonImage, distImage, thin_boundary) where:
-            fluxImage (numpy.ndarray): Average outward flux image computed from the distance transform.
+            fluxImage (numpy.ndarray): Unthresholded sum of outward flux samples computed from the distance transform.
             skeletonImage (numpy.ndarray): A binary image of the same size as binaryImage, 
             with 1's representing the skeleton.
             distImage (numpy.ndarray): A distance-transformed image of the same size as binaryImage.
@@ -59,44 +84,22 @@ def extract2DSkeletonFromBinaryImage(binaryImage,threshold):
     Skeletonization package from earlier work of Morteza Rezanejad
     Check the https://github.com/mrezanejad/AOFSkeletons
     """
-    inverted_binary = ~binaryImage.astype(bool)
-    skeleton = skeletonize(inverted_binary, method='lee').astype(np.uint8)
-    thin_boundary = cv2.bitwise_not(skeleton)
-    print("Plotting the skeleton ...")
-    io.imshow_collection([thin_boundary], cmap='gray')
-    io.show()
-    print("Skeleton is plotted.")
-    number_of_samples = 60
-    epsilon = 1
-    fraction = 0.025
-    area_threshold = max(math.floor(fraction * max(binaryImage.shape[0], binaryImage.shape[1])), 1)
-    print("Area threshold is: ", area_threshold)
-    # Computing Gradient Vector Field
-    print('Distance function and gradient vector field is being computed ...\n')
-    distImage, IDX = computeGradientVectorField(thin_boundary)
-    ###############################################
-    # Consider a sphere with radius 1 with some sample points on that
-    sphere_points = sample_sphere_2D(number_of_samples)
-    # Computing Average outward flux
-    # Print "DONE"
-    print('Average outward flux is being computed ...\n')
-    fluxImage = computeAOF(distImage, IDX, sphere_points, epsilon)
-    print('Average outward flux is computed.\n')
-    # Print first 2 rows of fluxImage
-    print("Flux Image: \n", fluxImage[:2])
-    skeletonImage = fluxImage
-    skeletonImage[skeletonImage < threshold*number_of_samples] = 0
-    skeletonImage[skeletonImage >= threshold*number_of_samples] = 1
-    # Skeletonize the image
-    thin_boundary = morphology.skeletonize(skeletonImage)
-    # Convert to uint8
-    thin_boundary = thin_boundary.astype(np.uint8) * 255
-    # PLot the skeleton
-    io.imshow_collection([thin_boundary], cmap='gray')
-    io.show()
-    # Refine the skeleton
-    # Convrt to bool
-    skeletonImage = (skeletonImage > 0).astype(bool)
-    area_threshold = 100  # Adjust this value according to your needs (NEED TO FIX THIS)
-    skeletonImage = morphology.remove_small_objects(skeletonImage, min_size=area_threshold) 
-    return fluxImage,skeletonImage,distImage,thin_boundary
+    image = np.asarray(binaryImage, dtype=bool)
+    if image.ndim != 2 or not image.size:
+        raise ValueError("binaryImage must be a nonempty 2-D image")
+    if not np.isfinite(threshold) or threshold < 0:
+        raise ValueError("threshold must be finite and nonnegative")
+    # A uniform mask has no boundary. In particular, thinning an all-black
+    # rectangle would otherwise invent a line through the image center.
+    thin_boundary = ~_thin(~image) if image.any() else image.copy()
+    distances, indices = computeGradientVectorField(thin_boundary)
+    samples = sample_sphere_2D(60)
+    flux = computeAOF(distances, indices, samples, 1)
+    skeleton = _thin((flux > 0) & (flux >= threshold * len(samples)))
+
+    min_size = max(int(0.025 * max(image.shape)), 1)
+    if min_size > 1:
+        labels, _ = ndimage.label(skeleton, structure=np.ones((3, 3)))
+        sizes = np.bincount(labels.ravel())
+        skeleton &= sizes[labels] >= min_size
+    return flux, skeleton, distances, thin_boundary

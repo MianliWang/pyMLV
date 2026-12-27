@@ -38,21 +38,15 @@ def is_outer_border_point(binaryImage, ii, jj, m_Neighbors8, background):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if binaryImage[ii, jj] == background:
-        result2 = 0
-        nOfBackgroundPoints = 0
-        nOfForegoundPoints = 0
-        iterator = 0
-        while (nOfBackgroundPoints == 0 or nOfForegoundPoints == 0) and iterator <= 7:
-            if binaryImage[ii + m_Neighbors8[iterator][0], jj + m_Neighbors8[iterator][1]] > background:
-                nOfForegoundPoints += 1
-            elif binaryImage[ii + m_Neighbors8[iterator][0], jj + m_Neighbors8[iterator][1]] <= background:
-                nOfBackgroundPoints += 1
-            iterator += 1
-        if nOfBackgroundPoints > 0 and nOfForegoundPoints > 0:
-            result2 = 1
-        else:
-            result2 = 0
-        return result2
-    else:
+    image = np.asarray(binaryImage)
+    if image.ndim != 2:
+        raise ValueError("Expected a 2-D mask")
+    if not (0 <= ii < image.shape[0] and 0 <= jj < image.shape[1]):
+        raise IndexError("Pixel outside image")
+    offsets = np.asarray(m_Neighbors8, dtype=int)
+    coords = offsets + [ii, jj]
+    # The reference visits only pixels with a complete neighborhood.
+    if np.any(coords < 0) or np.any(coords >= image.shape) or image[ii, jj] != background:
         return 0
+    values = image[coords[:, 0], coords[:, 1]]
+    return int(np.any(values > background) and np.any(values <= background))

@@ -1,5 +1,8 @@
 import numpy as np
-import cv2
+
+from MLVcode.computeLength import _contours
+from MLVcode.renderLinedrawing import _rasterize, _size
+
 
 def MATpropertiesToContours(vecLD, MATpropertyImage, property):
     """
@@ -26,61 +29,31 @@ def MATpropertiesToContours(vecLD, MATpropertyImage, property):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
+    ratings = np.asarray(MATpropertyImage, dtype=float)
+    if ratings.ndim != 2 or not ratings.size:
+        raise ValueError("MATpropertyImage must be a nonempty 2-D array")
+    source = _size(vecLD["imsize"])
+    target = np.array(ratings.shape[::-1])
+    contours = _contours(vecLD)
+    means = np.full(len(contours), np.nan)
+    values, xs, ys, scores = [], [], [], []
+    for c, segments in enumerate(contours):
+        mask = _rasterize([segments], source, target)
+        # Match MATLAB find order (columns first), retaining zero-based x/y.
+        x, y = np.nonzero(~mask.T)
+        samples = ratings[y, x]
+        valid = (samples != 0) & np.isfinite(samples)
+        if np.any(valid):
+            means[c] = np.mean(samples[valid])
+        samples[~valid] = np.nan
+        values.append(samples)
+        xs.append(x[valid])
+        ys.append(y[valid])
+        scores.append(samples[valid])
 
-    # Define a vector for scaling the coordinates up or down as needed
-    # MATpropertyImage = np.transpose(MATpropertyImage) 
-    imsize = (MATpropertyImage.shape[0], MATpropertyImage.shape[1])
-    # print("Image Size: ",imsize)
-    scaleVec = (imsize[1] / vecLD['imsize'][0][0], imsize[0] / vecLD['imsize'][0][1])
-    # scaleVec = (vecLD['imsize'][0][1] / imsize[0], vecLD['imsize'][0][0] / imsize[1])
-    scaleVec = np.array([scaleVec, scaleVec]).flatten()
-    # print("Scale Vector: ",scaleVec)
-    vecLD[property] = np.zeros(vecLD['numContours'][0][0], dtype=object)
-    allMeans = np.zeros(vecLD['numContours'][0][0])
-
-    # Collect all scores for the entire image
-    allInd = []
-    allProp = []
-
-    for c in range(vecLD['numContours']):
-        img = np.zeros(imsize, dtype=np.uint8)
-        scaledCoords = np.array(vecLD['contours'][0][c]) * scaleVec
-        # Convert scaledCoords into format expected by cv2.polylines or cv2.line
-        scaledCoords = scaledCoords.reshape((-1, 1, 2)).astype(np.int32)
-
-        # Drawing lines on the image
-        img = cv2.polylines(img, [scaledCoords], isClosed=False, color=(255,), thickness=1)
-
-        # Finding indices where img > 0
-        thisInd = np.where(img > 0)
-        thisProp = MATpropertyImage[thisInd].flatten()
-        validProp = (thisProp != 0)
-
-        # Calculating mean of valid properties
-        allMeans[c] = np.mean(thisProp[validProp]) if np.any(validProp) else np.nan
-        thisProp[~validProp] = np.nan
-
-        # Updating vecLD with properties for this contour
-        if property not in vecLD:
-            vecLD[property] = []
-        vecLD[property].append(thisProp)
-
-        # Accumulating indices and properties
-        allInd.extend(thisInd[0][validProp])
-        allProp.extend(thisProp[validProp])
-
-    # Assuming imsize is defined somewhere in your code, e.g., imsize = (height, width)
-    # Assuming allInd, allMeans, and allProp are already defined from previous operations
-
-    # Update vecLD with the means for each contour property
-    vecLD[f'{property}Means'] = allMeans
-
-    # Convert linear indices (allInd) to subscript indices
-    Y, X = np.unravel_index(allInd, imsize)
-
-    # Update vecLD with X, Y coordinates and all property scores
-    vecLD[f'{property}_allX'] = X
-    vecLD[f'{property}_allY'] = Y
-    vecLD[f'{property}_allScores'] = allProp
-
+    vecLD[property] = values
+    vecLD[property + "Means"] = means
+    vecLD[property + "_allX"] = np.concatenate(xs) if xs else np.empty(0, dtype=int)
+    vecLD[property + "_allY"] = np.concatenate(ys) if ys else np.empty(0, dtype=int)
+    vecLD[property + "_allScores"] = np.concatenate(scores) if scores else np.empty(0)
     return vecLD

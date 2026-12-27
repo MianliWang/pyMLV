@@ -1,12 +1,8 @@
-from skimage.morphology import medial_axis, skeletonize
-import numpy as np
-from renderLineDrawing import renderLineDrawing
-from computeMAT import computeMAT
-from computeAllMATproperties import computeAllMATproperties
-from mapMATtoContour import mapMATtoContour
-from MATpropertiesToContours import MATpropertiesToContours
-from getMATpropertyStats import getMATpropertyStats
-
+from MLVcode.renderLinedrawing import renderLinedrawing
+from MLVcode.computeMAT import computeMAT
+from MLVcode.computeAllMATproperties import computeAllMATproperties
+from MLVcode.MATpropertiesToContours import MATpropertiesToContours
+from MLVcode.getMATpropertyStats import getMATpropertyStats
 
 
 def computeAllMATfromVecLD(vecLD):
@@ -35,30 +31,19 @@ def computeAllMATfromVecLD(vecLD):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
+    if isinstance(vecLD, (list, tuple)):
+        drawings, transforms, skeletons = [], [], []
+        for drawing in vecLD:
+            result, mat, ratings = computeAllMATfromVecLD(drawing)
+            drawings.append(result)
+            transforms.append(mat)
+            skeletons.append(ratings)
+        return drawings, transforms, skeletons
 
-    if len(vecLD) > 1:
-        resLD = []
-        MAT = []
-        for l in range(len(vecLD)):
-            print(f"Processing {vecLD[l]['originalImage']} ({l} of {len(vecLD)})...")
-            thisLD, thisMAT = computeAllMATfromVecLD(vecLD[l])
-            resLD.append(thisLD)
-            MAT.append(thisMAT)
-        
-        vecLD = resLD
-        print("Done.")
-        return vecLD, MAT, MATskel # Need to fix this
-    
-    # This is the actual process for a single vecLD
-    img = renderLineDrawing(vecLD)
-    MAT = computeMAT(img)
-    MATimg, MATskel, branches = computeAllMATproperties(MAT, img)
-    prop = MATimg.keys()
-
-    for p in range(len(prop)):
-        thisPropImg = mapMATtoContour(branches, img, MATskel[prop[p]])
-        vecLD = MATpropertiesToContours(vecLD, thisPropImg, prop[p])
-        vecLD = getMATpropertyStats(vecLD, prop[p]) 
-
-    return vecLD, MAT, MATskel
-    
+    image = renderLinedrawing(vecLD)
+    mat, _, _, _ = computeMAT(image)
+    contours, skeletons, _ = computeAllMATproperties(mat, image)
+    for name, scores in contours.items():
+        vecLD = MATpropertiesToContours(vecLD, scores, name)
+        vecLD, _, _, _ = getMATpropertyStats(vecLD, name)
+    return vecLD, mat, skeletons

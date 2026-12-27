@@ -1,7 +1,7 @@
-import numpy as np
-from traceSkeleton import traceSkeleton # Need to add
-from computeMATproperty import computeMATproperty # Need to add
-from mapMATtoContour import mapMATtoContour 
+from MLVcode.traceSkeleton import traceSkeleton
+from MLVcode.computeMATproperty import computeMATproperty
+from MLVcode.mapMATtoContour import mapMATtoContour
+
 
 def computeAllMATproperties(MAT, imgLD, prop=None):
     """
@@ -38,19 +38,14 @@ def computeAllMATproperties(MAT, imgLD, prop=None):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-
-    skeletalBranches = traceSkeleton(MAT)
-    if prop is None:
-        prop = ['parallelism', 'separation', 'mirror']
-
-    for propertyInd in range(len(prop)):
-        property = prop[propertyInd]
-        skeletonImageWithRating, skeletalBranches = computeMATproperty(MAT, prop, skeletalBranches)
-        contourImageWithRating = mapMATtoContour(skeletalBranches, imgLD, skeletonImageWithRating)
-        MATskeletonImages = {}
-        MATskeletonImages[prop] = skeletonImageWithRating
-        MATcontourImages = {}
-        MATcontourImages[prop] = contourImageWithRating
-    
-    return MATcontourImages, MATskeletonImages, skeletalBranches
-
+    branches = traceSkeleton(MAT)
+    if prop is None or len(prop) == 0:
+        prop = ["parallelism", "separation", "mirror"]
+    elif isinstance(prop, str):
+        prop = [prop]
+    contour_images, skeleton_images = {}, {}
+    for name in prop:
+        ratings, branches = computeMATproperty(MAT, name, branches)
+        skeleton_images[name] = ratings
+        contour_images[name] = mapMATtoContour(branches, imgLD, ratings)
+    return contour_images, skeleton_images, branches

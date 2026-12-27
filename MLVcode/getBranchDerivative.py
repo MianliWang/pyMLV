@@ -1,6 +1,12 @@
 import numpy as np
-from smoothData import smoothData # Need to add
-from diff import diff # Need to add
+
+
+def _difference(values):
+    """Forward difference with the final difference repeated at the endpoint."""
+    if len(values) < 2:
+        return np.zeros_like(values)
+    delta = np.diff(values)
+    return np.append(delta, delta[-1])
 
 
 def getBranchDerivative(branch):
@@ -26,16 +32,14 @@ def getBranchDerivative(branch):
             - dY (ndarray): The derivative of the y-coordinates.
 
     Notes:
-    - The radius values are smoothed using a moving mean filter with a window size of 3.
-    - The `diff` function is used to calculate the differences between consecutive values in the radius, 
-      x, and y arrays.
-    - For the x and y derivatives, the final value is duplicated to maintain the same length as the input arrays.
+    - Radius uses the mean of the previous and current sample (window size 2).
+    - All three derivatives repeat the last forward difference at the endpoint.
     - If the radius array contains only a single value, the derivatives are set to zero.
 
     Raises:
-        KeyError: If the input dictionary does not contain the keys 'Radius', 'X', or 'Y'.
-        TypeError: If the values associated with 'Radius', 'X', or 'Y' are not lists or ndarrays.
-        
+        KeyError: If a required field is missing. 'R' is accepted for 'Radius'.
+        ValueError: If coordinates and radii have different lengths.
+
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
     http://www.mlvtoolbox.org
@@ -48,22 +52,12 @@ def getBranchDerivative(branch):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    R = branch['Radius']
-    R = smoothData(R, 'movemean', 3)
-
-    if len(R)>1:
-        X = branch['X']
-        Y = branch['Y']
-        dX = diff(X)
-        dY = diff(Y)
-        dR = diff(R)
-        
-        dX = np.concatenate((dX, [dX[-1]])) # Check
-        dY = np.concatenate((dY, [dY[-1]])) # Check
-
-    else:
-        dX = 0
-        dY = 0
-        dR = 0
-
-    return R, dR, dX, dY
+    radius = np.asarray(branch["Radius"] if "Radius" in branch else branch["R"],
+                        dtype=float).ravel().copy()
+    x = np.asarray(branch["X"], dtype=float).ravel()
+    y = np.asarray(branch["Y"], dtype=float).ravel()
+    if not len(radius) == len(x) == len(y):
+        raise ValueError("X, Y and Radius must have equal lengths")
+    # MATLAB movmean(radius, 2) uses the previous and current samples.
+    radius[1:] = (radius[:-1] + radius[1:]) / 2
+    return radius, _difference(radius), _difference(x), _difference(y)

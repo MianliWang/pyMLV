@@ -32,6 +32,8 @@ def sample_sphere_2D(number_of_samples):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
+    if not isinstance(number_of_samples, (int, np.integer)) or number_of_samples < 1:
+        raise ValueError("number_of_samples must be a positive integer")
     sphere_points = np.zeros((number_of_samples, 2))
     alpha = 2 * math.pi / number_of_samples
     for i in range(number_of_samples):

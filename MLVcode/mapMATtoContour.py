@@ -2,112 +2,39 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 
-
 def getIntersectionTangents(x1, y1, r1, x2, y2, r2):
-    d = np.sqrt((x2-x1)**2 + (y2-y1)**2)
-    if d==0:
-        FX1 = x1
-        FY1 = y1
-        FX2 = x1
-        FY2 = y1
-    else:
-        r1MinusR2 = r2 - r1
-        cosAlpha = r1MinusR2/d
-        if abs(cosAlpha) > 1:
-            cosAlpha = cosAlpha/abs(cosAlpha)+0.00001
-        sinAlpha = np.sqrt(1-cosAlpha**2)
-        FX1 = []
-        FY1 = []
-        FX2 = []
-        FY2 = []
+    """Return both tangent points for circles at consecutive branch pixels."""
+    dx, dy = x1 - x2, y1 - y2
+    distance = np.hypot(dx, dy)
+    if np.ndim(distance) == 0 and distance == 0:
+        return x1, y1, x1, y1
+    distance = np.where(distance == 0, 1.0, distance)
+    cosine = (r2 - r1) / distance
+    # No exact tangent exists when one circle encloses the other. Match
+    # the reference's near-collinear approximation in this case.
+    cosine = np.where(np.abs(cosine) > 1, cosine / (np.abs(cosine) + 1e-5), cosine)
+    sine = np.sqrt(1 - cosine ** 2)
+    mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+    scale = (r1 + r2) / (2 * distance)
+    vx, vy = dx * scale, dy * scale
+    return (mx + cosine * vx + sine * vy, my - sine * vx + cosine * vy,
+            mx + cosine * vx - sine * vy, my + sine * vx + cosine * vy)
 
-        alpha = 0.5
-        beta = 1 - alpha
-        mx = alpha*x1 + beta*x2
-        my = alpha*y1 + beta*y2
-        mr = alpha*r1 + beta*r2
-
-        vx = x1 - mx
-        vy = y1 - my
-
-        fvx1 = cosAlpha*vx + sinAlpha*vy
-        fvy1 = -sinAlpha*vx + cosAlpha*vy
-
-        fvx2 = cosAlpha*vx - sinAlpha*vy
-        fvy2 = sinAlpha*vx + cosAlpha*vy
-
-        nv1 = np.sqrt(fvx1**2 + fvy1**2)
-        s1 = mr/nv1
-        fvx1 = fvx1*s1
-        fvy1 = fvy1*s1
-
-        nv2 = np.sqrt(fvx2**2 + fvy2**2)
-        s2 = mr/nv2
-        fvx2 = fvx2*s2
-        fvy2 = fvy2*s2
-
-        fx1 = mx + fvx1
-        fy1 = my + fvy1
-
-        fx2 = mx + fvx2
-        fy2 = my + fvy2
-
-        nFX1 = np.vstack((FX1, fx1))
-        nFY1 = np.vstack((FY1, fy1))
-        nFX2 = np.vstack((FX2, fx2))
-        nFY2 = np.vstack((FY2, fy2))
-        FX1 = nFX1
-        FY1 = nFY1
-        FX2 = nFX2
-        FY2 = nFY2
-
-    return FX1, FY1, FX2, FY2
 
 def getTangentPointsContour(contour, imsize):
-    R = contour['Radius']
-    X = contour['X']
-    Y = contour['Y']
-    SKInds = []
-    if len(X)>=1:
-        FX1 = []
-        FX2 = []
-        FY1 = []
-        FY2 = []
-
-        for i in range(len(X)-1):
-            x1 = X[i]
-            y1 = Y[i]
-            x2 = X[i+1]
-            y2 = Y[i+1]
-            rv1 = R[i]
-            rv2 = R[i+1]
-
-            r1Range = [rv1-0.1, rv1, rv1+0.1]
-            r2Range = [rv2-0.1, rv2, rv2+0.1]
-            for r1 in r1Range:
-                for r2 in r2Range:
-                    fx1, fy1, fx2, fy2 = getIntersectionTangents(x1, y1, r1, x2, y2, r2)
-                    skIndex = np.ravel_multi_index((x1, y1), imsize)
-
-                    nFX1 = np.vstack((FX1, fx1))
-                    nFY1 = np.vstack((FY1, fy1))
-                    nFX2 = np.vstack((FX2, fx2))
-                    nFY2 = np.vstack((FY2, fy2))
-                    FX1 = nFX1
-                    FY1 = nFY1
-                    FX2 = nFX2
-                    FY2 = nFY2
-                    nSKInds = np.vstack((SKInds, skIndex))
-                    SKInds = nSKInds
-
-        FP1 = np.column_stack((FX1, FY1))
-        FP2 = np.column_stack((FX2, FY2))
-    else:
-        FP1 = []
-        FP2 = []
-
-    return FP1, FP2, SKInds
-
+    """Return two N-by-2 arrays and the corresponding flat skeleton indices."""
+    x, y = np.ravel(contour["X"]), np.ravel(contour["Y"])
+    radius = np.ravel(contour["Radius"] if "Radius" in contour else contour["R"])
+    # The toolbox samples all nine combinations of small radius offsets.
+    offsets = np.array([-0.1, 0.0, 0.1])
+    r1 = radius[:-1, None] + offsets.repeat(3)
+    r2 = radius[1:, None] + np.tile(offsets, 3)
+    x1, y1, x2, y2 = getIntersectionTangents(
+        x[:-1, None], y[:-1, None], r1, x[1:, None], y[1:, None], r2)
+    indices = np.ravel_multi_index((x[:-1], y[:-1]), imsize).repeat(9)
+    left = np.column_stack((x1.ravel(), y1.ravel()))
+    right = np.column_stack((x2.ravel(), y2.ravel()))
+    return left, right, indices
 
 
 def mapMATtoContour(skeletalBranches, imgLD, skeletonImageWithRating):
@@ -157,35 +84,24 @@ def mapMATtoContour(skeletalBranches, imgLD, skeletonImageWithRating):
     You should have received a copy of the GNU General Public License
     along with this program. If not, see <https://www.gnu.org/licenses/>.
     """
-    if imgLD.ndim == 3:
-        imgLD = imgLD[:,:,0]
-
-    imsize = imgLD.shape
-    imgLDInds = np.where(imgLD == 0)
-    contourXY = np.column_stack(imgLDInds)
-
-    contourImageWithRating = np.zeros(imsize)
-
-    for i in range(len(skeletalBranches)):
-        cur_contour = skeletalBranches[i] # Verify this
-        FP1, FP2, SKInds = getTangentPointsContour(cur_contour, imsize)
-        FP = np.vstack((FP1, FP2))
-        AllSKInds = np.vstack((SKInds, SKInds))
-        neigh_radius = 4
-        if len(FP) > 0:
-            # Create a KDTree
-            tree = cKDTree(FP)
-            # Find the nearest neighbors
-            D, IDX = tree.query(contourXY, k=1)
-
-            # IDX, D = knnsearch(FP,contourXY) # Verify this
-            T = np.where(D < neigh_radius) # Verify this
-            if len(T) > 0:
-                reconstrucedInds = imgLDInds(T)
-                currentScores = contourImageWithRating[reconstrucedInds]
-                newScores = skeletonImageWithRating[AllSKInds(IDX(T))]
-                contourImageWithRating[reconstrucedInds] = np.maximum(currentScores, newScores)
-
-
-    return contourImageWithRating
-
+    image = np.asarray(imgLD)
+    if image.ndim == 3:
+        image = np.any(image[:, :, :3] != 0, axis=2)
+    ratings = np.asarray(skeletonImageWithRating)
+    if image.ndim != 2 or ratings.shape != image.shape:
+        raise ValueError("Line drawing and skeleton ratings must have matching image sizes")
+    pixels = np.argwhere(image == 0)
+    result = np.zeros(image.shape)
+    for branch in skeletalBranches:
+        left, right, indices = getTangentPointsContour(branch, image.shape)
+        if not indices.size:
+            continue
+        points = np.vstack((left, right))
+        indices = np.tile(indices, 2)
+        # Restrict the search to the four-pixel neighborhood of this branch.
+        distances, near = cKDTree(points).query(pixels, distance_upper_bound=4)
+        matched = distances < 4
+        rows, cols = pixels[matched].T
+        scores = ratings.ravel()[indices[near[matched]]]
+        result[rows, cols] = np.maximum(result[rows, cols], scores)
+    return result

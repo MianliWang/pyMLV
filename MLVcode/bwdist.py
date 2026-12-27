@@ -2,7 +2,6 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 
-# BWDist
 def bwdist(mat):
     """
     Computes the Euclidean distance transform of a binary image and returns the distances 
@@ -20,7 +19,7 @@ def bwdist(mat):
             - d (ndarray): A 2D array of the same shape as `mat`, where each element contains the Euclidean 
                            distance to the nearest non-zero pixel in `mat`.
             - idx (ndarray): A 2D array of the same shape as `mat`, where each element contains the flattened 
-                             index of the nearest non-zero pixel in the input matrix `mat`.
+                             index of the nearest non-zero pixel. Empty foreground gives inf and -1.
 
     Notes:
     - The function uses the Euclidean distance transform provided by `scipy.ndimage.distance_transform_edt`.
@@ -30,7 +29,7 @@ def bwdist(mat):
       a binary image is necessary.
 
     Raises:
-        None: This function assumes that `mat` is a valid binary matrix.
+        ValueError: The input is not two-dimensional.
         
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -44,13 +43,11 @@ def bwdist(mat):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    d, labels =distance_transform_edt(
-        mat==0, return_distances=True, return_indices=True)
-    # print("d: \n", d)
-    # print("labels: \n", labels)
-    idx = np.zeros(mat.shape, dtype=np.intp)
-    for row in range(mat.shape[0]):
-        for col in range(mat.shape[1]):
-            idx[row, col] = labels[0][row, col] * mat.shape[1] + labels[1][row, col]
-    # print("IDX: \n", idx)
-    return d, idx
+    mat = np.asarray(mat)
+    if mat.ndim != 2:
+        raise ValueError("bwdist expects a 2-D mask")
+    if not np.any(mat):
+        # SciPy otherwise returns the distance to a point outside the image.
+        return np.full(mat.shape, np.inf), np.full(mat.shape, -1, dtype=np.intp)
+    distances, coords = distance_transform_edt(mat == 0, return_indices=True)
+    return distances, np.ravel_multi_index(tuple(coords), mat.shape)
