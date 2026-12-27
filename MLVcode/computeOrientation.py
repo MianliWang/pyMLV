@@ -1,9 +1,22 @@
 import numpy as np
 
+from MLVcode.computeLength import _contours
+
+
+def _orientations(contours):
+    # Image y increases downwards. Subtract in floating point to preserve
+    # subpixel coordinates and avoid wrap-around for unsigned images.
+    return [
+        np.degrees(np.arctan2(lines[:, 1] - lines[:, 3],
+                              lines[:, 2] - lines[:, 0])) % 360
+        for lines in contours
+    ]
+
+
 def computeOrientation(vecLD):
     """
     Computes orientations for the contours in the vectorized line drawing vecLD.
-    
+
     Note that this function computes orientations from 0 to 360 degrees.
     To obtain orientation from 0 to 180, use mod(ori, 180).
 
@@ -25,10 +38,5 @@ def computeOrientation(vecLD):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    vecLD['orientations'] = []
-    for c in range(vecLD['numContours'][0][0]):
-        thisCon = vecLD['contours'][0][c]
-        ori = np.mod(np.degrees(np.arctan2(thisCon[:,1].astype(np.int32) - thisCon[:,3].astype(np.int32), 
-                                           thisCon[:,2].astype(np.int32) - thisCon[:,0].astype(np.int32))), 360)
-        vecLD['orientations'].append(ori)
+    vecLD["orientations"] = _orientations(_contours(vecLD))
     return vecLD

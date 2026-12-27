@@ -1,15 +1,13 @@
-from MLVcode.computeOrientation import computeOrientation
-from MLVcode.computeLength import computeLength
-from MLVcode.computeCurvature import computeCurvature
-from MLVcode.computeJunctions import computeJunctions
-# from computeOrientation import computeOrientation
-# from computeLength import computeLength
-# from computeCurvature import computeCurvature
+from MLVcode.computeCurvature import _assign_curvatures
+from MLVcode.computeJunctions import _assign_junctions
+from MLVcode.computeLength import _assign_lengths, _contours
+from MLVcode.computeOrientation import _orientations
 
 
-def computeContourProperties(vecLD, 
-                             whichProps=['orientation', 'length', 
-                                         'curvature', 'junctions']):
+_PROPERTIES = ("orientation", "length", "curvature", "junctions")
+
+
+def computeContourProperties(vecLD, whichProps=_PROPERTIES):
     """
     Computes contour properties for the vectorized line drawing.
 
@@ -34,19 +32,24 @@ def computeContourProperties(vecLD,
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-        
-    if not isinstance(whichProps, (list, tuple)):
+    if isinstance(whichProps, str):
         whichProps = [whichProps]
-    for prop in range(len(whichProps)):
-        thisProp = whichProps[prop].lower()
-        if thisProp == 'orientation':
-            vecLD = computeOrientation(vecLD)
-        elif thisProp == 'length':
-            vecLD = computeLength(vecLD) 
-        elif thisProp == 'curvature':
-            vecLD = computeCurvature(vecLD) 
-        elif thisProp == 'junctions':
-            vecLD = computeJunctions(vecLD)
-        else:
-            raise ValueError('Unknown property: ' + thisProp)
+    requested = {name.lower() for name in whichProps}
+    unknown = requested.difference(_PROPERTIES)
+    if unknown:
+        raise ValueError("Unknown property: " + ", ".join(sorted(unknown)))
+
+    # Compute shared dependencies once from the current segments. A drawing
+    # loaded from a MAT file may contain measurements from an older version.
+    contours = _contours(vecLD)
+    if requested & {"curvature", "junctions"}:
+        requested.update(("orientation", "length"))
+    if "orientation" in requested:
+        vecLD["orientations"] = _orientations(contours)
+    if "length" in requested:
+        _assign_lengths(vecLD, contours)
+    if "curvature" in requested:
+        _assign_curvatures(vecLD)
+    if "junctions" in requested:
+        _assign_junctions(vecLD, contours)
     return vecLD

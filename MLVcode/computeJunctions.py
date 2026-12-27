@@ -1,12 +1,17 @@
-import numpy as np
-from MLVcode.computeOrientation import computeOrientation
-from MLVcode.computeLength import computeLength
-from MLVcode.detectJunctions import detectJunctions
 from MLVcode.cleanupJunctions import cleanupJunctions
-from MLVcode.computeJunctionAnglesTypes import computeJunctionAnglesTypes
+from MLVcode.computeJunctionAnglesTypes import _classify
+from MLVcode.computeLength import _assign_lengths, _contours
+from MLVcode.computeOrientation import _orientations
+from MLVcode.detectJunctions import _detect
 
 
-# To be fixed
+def _assign_junctions(vecLD, contours):
+    raw = _detect(contours, vecLD["contourLengths"][:, 0])
+    vecLD["junctions"] = _classify(
+        cleanupJunctions(raw), contours, vecLD["orientations"]
+    )
+
+
 def computeJunctions(vecLD):
     """
     Computes all junctions between contours in the vectorized line drawing vecLD.
@@ -19,10 +24,11 @@ def computeJunctions(vecLD):
 
     Output Structure:
         Each junction consists of the following information:
-        - contourIDs (list): Vector of IDs of contours involved in the junction.
-        - segmentIDs (list): Vector of IDs of the segments within these contours.
+        - contourIDs (list): Vector of zero-based IDs of contours involved in the junction.
+        - segmentIDs (list): Vector of zero-based IDs of the segments within these contours.
         - position (list): Location of the junction [x, y].
-        - angle (float): Smallest angle of the junction.
+        - angles (array): Gaps between successive rays in degrees.
+        - minAngle, maxAngle (float): Smallest and largest gaps.
         - type (str): Based on the largest angle a, one of: 'T', 'Y', 'X', 'Arrow', 'Star'.
 
      -----------------------------------------------------
@@ -37,20 +43,8 @@ def computeJunctions(vecLD):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if not hasattr(vecLD, 'orientations'):
-        vecLD = computeOrientation(vecLD)
-    if not hasattr(vecLD, 'lengths'):
-        vecLD = computeLength(vecLD)
-    
-    # 3 Step Process
-
-    # 1. Detect any intersections between line segments
-    jcts = detectJunctions(vecLD) # Need to write this function
-
-    # 2. Merge Junctions that the close by
-    jcts = cleanupJunctions(jcts) # Need to write this function
-
-    # 3. Measure angles and classify junctions
-    vecLD['junctions'] = computeJunctionAnglesTypes(jcts, vecLD)    # Need to write this function
-    
+    contours = _contours(vecLD)
+    _assign_lengths(vecLD, contours)
+    vecLD["orientations"] = _orientations(contours)
+    _assign_junctions(vecLD, contours)
     return vecLD

@@ -1,12 +1,41 @@
 import numpy as np
 
+from MLVcode.computeJunctions import computeJunctions
+from MLVcode.computeLength import _contours, _new_drawing
+
+
+def _cut_points(vecLD, contours):
+    junctions = vecLD.get("junctions")
+    if isinstance(junctions, dict):
+        junctions = [junctions]
+    # MATLAB stores one-based IDs. A squeezed MAT drawing has a cell
+    # array of contours and arrays of IDs. Recompute those junctions
+    # instead of guessing the index base from the smallest ID.
+    cells = vecLD["contours"]
+    from_mat = isinstance(cells, np.ndarray) and cells.dtype == object
+    if (junctions is None or isinstance(junctions, np.ndarray)
+            or (from_mat and any(isinstance(j["contourIDs"], np.ndarray)
+                                 for j in junctions))):
+        junctions = computeJunctions(dict(vecLD))["junctions"]
+
+    cuts = [{} for _ in contours]
+    for j in junctions:
+        position = np.asarray(j["position"], dtype=float).reshape(2)
+        if len(j["contourIDs"]) != len(j["segmentIDs"]):
+            raise ValueError("Expected a segment index for each contour index")
+        for c, s in zip(j["contourIDs"], j["segmentIDs"]):
+            if not (0 <= c < len(contours) and 0 <= s < len(contours[c])):
+                raise ValueError("Invalid junction contour or segment index")
+            cuts[c].setdefault(s, []).append(position)
+    return cuts
+
+
 def segmentContoursAtJunctions(vecLD):
     """
     Creates a new line drawing with contours segmented at junction points.
 
     This function processes a vectorized line drawing, identifying and segmenting contours at junction points.
-    In the resulting line drawing, contours will terminate at junction points rather than running through them,
-    making the new drawing structurally different from the original while maintaining its visual integrity.
+    The resulting contours terminate at junction points.
 
     Args:
         vecLD (dict): The vectorized line drawing data structure with junctions already computed.
@@ -16,9 +45,9 @@ def segmentContoursAtJunctions(vecLD):
         dict: The new line drawing data structure with contours split at junctions.
 
     Notes:
-    - The function assumes that `vecLD` is a dictionary-like structure that may contain a key 'junctions' 
-      with computed junction data. If 'junctions' is not present, the function will first compute junctions.
-    - This function is useful for preparing line drawings for analyses that require understanding of contour 
+    - The function assumes that `vecLD` is a dictionary-like structure that may contain a key 'junctions'
+      with zero-based index lists. Missing or MATLAB junctions are recomputed.
+    - This function is useful for preparing line drawings for analyses that require understanding of contour
       intersections and terminations.
 
     -----------------------------------------------------
@@ -33,103 +62,33 @@ def segmentContoursAtJunctions(vecLD):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    # Function implementation goes here
-    if 'junctions' not in vecLD:
-        vecLD = computeJunctions(vecLD)
-
-
-    
-    # Prepare the new data structure
-    newLD = {}
-    newLD['originalImage'] = vecLD['originalImage']
-    newLD['imsize'] = vecLD['imsize']
-    newLD['lineMethod'] = vecLD['lineMethod']
-    newLD['numContours'] = vecLD['numContours']
-    newLD['contours'] = []
-
-    # Loop over the contours of the old
-    for c in range(vecLD['numContours']):
-        # Find all junctions for this contour
-        thisJunctions = []
-        thisSegments = []
-        for jj in range(len(vecLD['junctions'])):
-            thisCidx = np.where(vecLD['junctions'][jj]['contours'] == c)[0] # VERIFY
-            if len(thisCidx) > 0:
-                thisJunctions.append(vecLD['junctions'][jj])
-                thisSegments.append(vecLD['junctions'][jj]['segmentIDs'][thisCidx[0]]) # VERIFY
-        
-        # no junctions? Just copy the contour and be done.
-        if len(thisJunctions) == 0:
-            newLD['numContours'] += 1
-            newLD['contours'].append(vecLD['contours'][c])
+    contours = _contours(vecLD)
+    cuts = _cut_points(vecLD, contours)
+    result = []
+    for lines, by_segment in zip(contours, cuts):
+        if not by_segment:
+            result.append(lines)
             continue
-
-        # Sort the segments
-        sortedSeg, segIdx = np.sort(thisSegments), np.argsort(thisSegments) # VERIFY
-
-        # loop over the junction points, and deal with the special case of
-        # multiple junctions within the same segment
-        points = []
-        uniqueSeg = np.unique(sortedSeg)
-        for u in range(len(uniqueSeg)):
-            currSeg = np.where(sortedSeg == uniqueSeg[u])[0] # VERIFY
-
-            # just one junction in this segment? Easy
-            if len(currSeg) == 1:
-                points.append(vecLD['junctions'][segIdx[currSeg[0]]]['position'])
-            else:
-                # multiple junctions? Need to figure which ones are clsoest to
-                # the start point of this semgent
-                startPoint = vecLD['contours'][c]['points'][uniqueSeg[u]][0:1] # VERIFY
-                distances = np.zeros(len(currSeg))
-
-                # Compute the distances
-                thisPoints = []
-                for j in range(len(currSeg)):
-                    thisPoints.append(vecLD['junctions'][segIdx[currSeg[j]]]['position'])
-                    distances[j] = np.linalg.norm(thisPoints[j] - startPoint)
-
-                # Sort the distances, and store points
-                sortedDist, distIdx = np.sort(distances), np.argsort(distances)
-                points.append(thisPoints[distIdx[0]])
-
-
-    # Add the end point of the last segment, unless it's already the last point
-    endpoint = vecLD['contours'][c]['points'][uniqueSeg[-1]][-1:] # VERIFY 
-    dist = np.linalg.norm(endpoint - points[-1])
-    if dist > 0.01:
-        points.append(endpoint)
-        sortedSeg = np.concatenate((sortedSeg, [vecLD['contours'][c]['numPoints']])) # VERIFY
-
-    # set the start point to the start point of the first segment
-    prevSeg = 0
-    prevPoint = vecLD['contours'][c]['points'][0:1]
-    newContour = {}
-
-    # Loop over all junction points and cut and assign segments as needed
-    for s in range(len(sortedSeg)):
-        seg = sortedSeg[s]
-
-        # special case if we stay within the same segment
-        if seg == prevSeg:
-            newContour = [prevPoint, points[s]]
-            prevPoint = points[s]
-        else:
-            # add the remaining bit from the previous segment
-            newContour = [prevPoint, vecLD['contours'][c]['points'][2:3]]
-            prevSeg += 1
-
-            # now add whole segments until we hit the segment with the next junction
-            if prevSeg < seg:
-                newContour.append(vecLD['contours'][c]['points'][prevSeg:seg-1]) # VERIFY
-            
-            # now add the bit of the current segment until the junction
-            newContour.append(vecLD['contours'][c]['points'][seg-1:seg]) # VERIFY
-            prevSeg = seg
-            prevPoint = points[s]
-
-        # Add the newly constructed contour to the new LD
-        newLD['numContours'] += 1
-        newLD['contours'].append(newContour)
-
-    return newLD
+        piece = []
+        for s, line in enumerate(lines):
+            start, end = line[:2], line[2:]
+            points = by_segment.get(s, [])
+            # A line can cross several other contours. Traverse the cuts
+            # in the direction of this segment, independent of detector order.
+            points.sort(key=lambda p: np.sum((p - start) ** 2))
+            for point in points:
+                if np.any(start != point):
+                    piece.append(np.concatenate((start, point)))
+                if piece:
+                    result.append(np.asarray(piece))
+                    piece = []
+                start = point
+            # At a shared vertex both adjacent segments can reference
+            # the same junction. Avoid creating empty or zero-length cuts.
+            if s == len(lines) - 1 and points and np.linalg.norm(start - end) <= 0.01:
+                continue
+            if np.any(start != end):
+                piece.append(np.concatenate((start, end)))
+        if piece:
+            result.append(np.asarray(piece))
+    return _new_drawing(vecLD, result)

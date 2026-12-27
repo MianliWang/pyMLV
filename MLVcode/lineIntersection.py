@@ -1,32 +1,30 @@
 import numpy as np
-import math
-import warnings
 
 
-def lineIntersection(query_line, ref_line, re = 0.3, ae = 2.0):
+def lineIntersection(query_line, ref_line, re=0.3, ae=2.0):
     """
     Determines the intersection point, if any, between two line segments.
 
-    Given two line segments represented by their start and end points, and flexibility conditions 
-    defined by relative and absolute epsilon values, this function judges whether the two line 
+    Given two line segments represented by their start and end points, and flexibility conditions
+    defined by relative and absolute epsilon values, this function judges whether the two line
     segments intersect and, if so, returns the coordinates of the intersection point.
 
     Args:
-        queryLine (list or numpy.ndarray): A vector of length 4 representing the first line 
+        query_line (list or numpy.ndarray): A vector of length 4 representing the first line
         segment with start and end point coordinates: [X1, Y1, X2, Y2].
-        refLine (list or numpy.ndarray): A vector of length 4 representing the second line 
+        ref_line (list or numpy.ndarray): A vector of length 4 representing the second line
         segment with start and end point coordinates: [X1, Y1, X2, Y2].
-        RE (float, optional): The relative epsilon used to judge the intersection of two lines. 
+        RE (float, optional): The relative epsilon used to judge the intersection of two lines.
         Default is 0.3.
-        AE (float, optional): The absolute epsilon used to judge the intersection of two lines. 
+        AE (float, optional): The absolute epsilon used to judge the intersection of two lines.
         Default is 2 pixels.
 
     Returns:
-        list or None: The coordinates [x, y] of the intersection point if the lines do intersect. 
+        numpy.ndarray or None: The coordinates [x, y] of the intersection point if the lines do intersect.
         If there is no intersection, returns None.
 
     Notes:
-    - 'RE' (relative epsilon) and 'AE' (absolute epsilon) are thresholds used to determine the 
+    - 'RE' (relative epsilon) and 'AE' (absolute epsilon) are thresholds used to determine the
       intersection under flexible geometric constraints.
     - The function assumes line segments are defined in 2D space.
 
@@ -42,18 +40,19 @@ def lineIntersection(query_line, ref_line, re = 0.3, ae = 2.0):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
+    query_line = np.asarray(query_line, dtype=float)
+    ref_line = np.asarray(ref_line, dtype=float)
     eps = 1e-4
-    
+
     ay = query_line[2] - query_line[0]
     ax = query_line[3] - query_line[1]
-    # print("Term1: ", query_line[3], "Term2: ", query_line[1], "Term3: ", ax)
     by = ref_line[2] - ref_line[0]
     bx = ref_line[3] - ref_line[1]
     cy = ref_line[0] - query_line[0]
     cx = ref_line[1] - query_line[1]
 
     d = ay * bx - ax * by
-    
+
     if d == 0:  # Lines are parallel or coincident
         return None
 
@@ -87,7 +86,10 @@ def lineIntersection(query_line, ref_line, re = 0.3, ae = 2.0):
 
             x = (b1 * c2 - b2 * c1) / dd
             y = (a2 * c1 - a1 * c2) / dd
-            
+
+            # Match the MATLAB convention for extrapolated crossings.
+            if x < 0 or y < 0:
+                return None
             return np.array([x, y])
     else:
         return None

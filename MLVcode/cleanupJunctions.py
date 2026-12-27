@@ -2,21 +2,21 @@ import numpy as np
 
 
 def recursive_classes(j, merge_matrix, is_junction_available):
-    if not is_junction_available[j]:
-        return [], merge_matrix, is_junction_available
+    """Compatibility helper for callers with an existing pair matrix."""
+    component = []
+    pending = [j]
+    while pending:
+        current = pending.pop()
+        if not is_junction_available[current]:
+            continue
+        is_junction_available[current] = False
+        component.append(current)
+        adjacent = merge_matrix[current, :] | merge_matrix[:, current]
+        pending.extend(np.flatnonzero(adjacent)[::-1])
+        merge_matrix[current, :] = False
+        merge_matrix[:, current] = False
+    return component, merge_matrix, is_junction_available
 
-    is_junction_available[j] = False
-    all_js = [j]
-    new_js = np.where(merge_matrix[j, :])[0]
-
-    merge_matrix[j, :] = False
-    merge_matrix[:, j] = False
-
-    for nj in new_js:
-        additional_js, merge_matrix, is_junction_available = recursive_classes(nj, merge_matrix, is_junction_available)
-        all_js.extend(additional_js)
-
-    return all_js, merge_matrix, is_junction_available
 
 def cleanupJunctions(junctions, thresh=2):
     """
@@ -24,7 +24,7 @@ def cleanupJunctions(junctions, thresh=2):
 
     Parameters:
         junctions (list of dicts): Junctions as computed by detectJunctions, where each junction is a dictionary
-                                   containing at least the 'position' key with [x, y] coordinates.
+                                   containing 'position', 'contourIDs', and 'segmentIDs' fields.
         thresh (float): The threshold for merging junctions, in pixels. Default value is 2.
 
     Returns:
@@ -42,46 +42,38 @@ def cleanupJunctions(junctions, thresh=2):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    thresh_squared = thresh ** 2
-    num_junctions = len(junctions)
-    merge_matrix = np.zeros((num_junctions, num_junctions), dtype=bool)
+    if len(junctions) < 2:
+        return list(junctions)
 
-    # Calculate which junctions need to be merged
-    for j1 in range(num_junctions):
-        for j2 in range(j1 + 1, num_junctions):
-            if np.sum((np.array(junctions[j1]['position']) - np.array(junctions[j2]['position']))**2) <= thresh_squared:
-                merge_matrix[j1, j2] = True
+    # Discover undirected connected components, including links back
+    # to earlier detections. The queue keeps long chains off the call stack.
+    positions = np.asarray([j["position"] for j in junctions], dtype=float)
+    unvisited = np.ones(len(junctions), dtype=bool)
+    isolated = []
+    merged = []
+    for seed in range(len(junctions)):
+        if not unvisited[seed]:
+            continue
+        unvisited[seed] = False
+        component = [seed]
+        for current in component:
+            delta = positions - positions[current]
+            near = delta[:, 0] ** 2 + delta[:, 1] ** 2 <= thresh ** 2
+            neighbors = np.flatnonzero(unvisited & near)
+            unvisited[neighbors] = False
+            component.extend(neighbors.tolist())
+        if len(component) == 1:
+            isolated.append(junctions[seed])
+            continue
 
-    # Determine equivalence classes
-    equivalence_classes = []
-    is_junction_available = np.ones(num_junctions, dtype=bool)
-
-    while np.any(merge_matrix):
-        j1 = np.where(merge_matrix)[0][0]
-        new_class, merge_matrix, is_junction_available = recursive_classes(j1, merge_matrix, is_junction_available)
-        equivalence_classes.append(new_class)
-
-    # Initialize the resulting junctions with all junctions that do not have neighbors
-    cleaned_junctions = [junctions[i] for i in range(num_junctions) if is_junction_available[i]]
-
-    # Merge junctions that are in equivalence classes
-    for this_class in equivalence_classes:
-        all_positions = np.array([junctions[j]['position'] for j in this_class])
-        this_junct = {
-            'position': np.mean(all_positions, axis=0).tolist(),
-            'contourIDs': [],
-            'segmentIDs': []
-        }
-
-        # Combine contour segments
-        contour_segment_set = set()
-        for j in this_class:
-            for contour_id, segment_id in zip(junctions[j]['contourIDs'], junctions[j]['segmentIDs']):
-                if (contour_id, segment_id) not in contour_segment_set:
-                    contour_segment_set.add((contour_id, segment_id))
-                    this_junct['contourIDs'].append(contour_id)
-                    this_junct['segmentIDs'].append(segment_id)
-
-        cleaned_junctions.append(this_junct)
-
-    return cleaned_junctions
+        # Keep the first occurrence of each (contour, segment) pair.
+        pairs = dict.fromkeys(
+            pair for i in component
+            for pair in zip(junctions[i]["contourIDs"], junctions[i]["segmentIDs"])
+        )
+        merged.append({
+            "position": positions[component].mean(axis=0).tolist(),
+            "contourIDs": [c for c, s in pairs],
+            "segmentIDs": [s for c, s in pairs],
+        })
+    return isolated + merged

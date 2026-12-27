@@ -1,7 +1,24 @@
 import numpy as np
-from MLVcode.computeOrientation import computeOrientation
-from MLVcode.computeLength import computeLength
-# from computeOrientation import computeOrientation
+
+from MLVcode.computeLength import _assign_lengths, _contours
+from MLVcode.computeOrientation import _orientations
+
+
+def _assign_curvatures(vecLD):
+    curvatures = []
+    for lengths, angles in zip(vecLD["lengths"][0], vecLD["orientations"]):
+        # A repeated vertex has no direction. Retain its index with zero
+        # weight, using only nonzero steps to compute adjacent turns.
+        valid = lengths > 0
+        values = np.zeros_like(lengths)
+        if np.count_nonzero(valid) > 1:
+            gaps = np.abs(np.diff(angles[valid]))
+            turns = np.minimum(gaps, 360 - gaps)
+            # The final segment uses the previous turn and its own length.
+            values[valid] = np.append(turns, turns[-1]) / lengths[valid]
+        curvatures.append(values)
+    vecLD["curvatures"] = curvatures
+
 
 def computeCurvature(vecLD):
     """
@@ -25,34 +42,8 @@ def computeCurvature(vecLD):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if "lengths" not in vecLD:
-        # print("No lengths in vecLD")
-        vecLD = computeLength(vecLD)
-    if "orientations" not in vecLD:
-        # print("No orientations in vecLD")
-        vecLD = computeOrientation(vecLD)
-    # print("vecLD has lengths key: ", len(vecLD['lengths'][0]))
-
-
-    
-    vecLD['curvatures'] = []
-    for c in range(vecLD['numContours'][0][0]):
-        thisCon = vecLD['contours'][0][c]
-        numSegments = thisCon.shape[0]
-        vecLD['curvatures'].append([])
-        if numSegments == 1:
-            vecLD['curvatures'].pop()
-            vecLD['curvatures'].append(0) # Special case of only one straight segment
-            continue
-        for s in range(numSegments):
-            if s == numSegments-1:
-                s2 = s - 1 # for the last segment, we refer to the previous segment
-            else:
-                s2 = s + 1 # for all other segments, we refer to the next segment   
-            angleDiff = np.abs(vecLD['orientations'][c][s] - vecLD['orientations'][c][s2])
-            if angleDiff > 180:
-                angleDiff = 360 - angleDiff # For angles > 180, we take the opposite angle
-            vecLD['curvatures'][c].append(angleDiff / (vecLD['lengths'][0][c][s]+1e-10)) # Add a small number to avoid division by zero
-
-
+    contours = _contours(vecLD)
+    _assign_lengths(vecLD, contours)
+    vecLD["orientations"] = _orientations(contours)
+    _assign_curvatures(vecLD)
     return vecLD

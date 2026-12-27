@@ -1,13 +1,14 @@
 import numpy as np
-import warnings
-from computeLength import computeLength
+
+from MLVcode.computeLength import _contours, _new_drawing
+
 
 def removeZeroLengthContours(vecLD):
     """
     Removes zero-length contours from a vectorized line drawing.
 
-    This function processes a vectorized line drawing and removes contours that consist of only one pixel, 
-    essentially zero-length contours. It returns the updated line drawing and the indices of the contours 
+    This function processes a vectorized line drawing and removes contours that consist of only one pixel,
+    essentially zero-length contours. It returns the updated line drawing and the indices of the contours
     that were removed.
 
     Args:
@@ -16,7 +17,7 @@ def removeZeroLengthContours(vecLD):
     Returns:
         tuple: A tuple (resultLD, contourIdxRemoved) where:
             resultLD (LineDrawingStructure): The updated line drawing with zero-length contours removed.
-            contourIdxRemoved (list): Indices of contours in vecLD that were removed.
+            contourIdxRemoved (ndarray): Zero-based indices of contours in vecLD that were removed.
 
     Notes:
     - A zero-length contour is defined as a contour that consists of only one pixel.
@@ -34,18 +35,11 @@ def removeZeroLengthContours(vecLD):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if 'contourLengths' not in vecLD:
-        vecLD = computeLength(vecLD)
-    contourIdxRemoved = np.where(vecLD['contourLengths'] == 0)[0] # Verify that this works
-
-    resultLD = {}
-    resultLD['originalImage'] = vecLD['originalImage']
-    resultLD['imsize'] = vecLD['imsize']
-    resultLD['lineMethod'] = vecLD['lineMethod']
-    keepIdx = np.where(vecLD['contourLengths'] != 0)[0] # Verify that this works
-
-    resultLD['numContours'] = len(keepIdx)
-    resultLD['contours'] = vecLD['contours'][0][keepIdx]
-
-
-    return resultLD, contourIdxRemoved
+    keep = []
+    removed = []
+    for index, lines in enumerate(_contours(vecLD)):
+        if np.any(lines[:, :2] != lines[:, 2:]):
+            keep.append(lines)
+        else:
+            removed.append(index)
+    return _new_drawing(vecLD, keep), np.asarray(removed, dtype=int)

@@ -1,5 +1,59 @@
 import numpy as np
 
+from MLVcode.computeLength import _contours
+from MLVcode.computeOrientation import _orientations
+
+
+def _classify(junctions, contours, orientations):
+    result = []
+    for junction in junctions:
+        p = np.asarray(junction["position"], dtype=float)
+        pairs = list(zip(junction["contourIDs"], junction["segmentIDs"]))
+        rays = []
+        # Neighbors added at an endpoint count once. Do not walk onward
+        # along the rest of the contour or alter the input detections.
+        for c, s in pairs.copy():
+            line = contours[c][s]
+            dist1 = np.sum((p - line[:2]) ** 2)
+            dist2 = np.sum((p - line[2:]) ** 2)
+            # Both ends of a short segment may be within two pixels.
+            if dist1 < 4 and dist1 <= dist2:
+                rays.append(orientations[c][s] % 360)
+                if s > 0 and (c, s - 1) not in pairs:
+                    pairs.append((c, s - 1))
+                    rays.append((orientations[c][s - 1] + 180) % 360)
+            elif dist2 < 4:
+                rays.append((orientations[c][s] + 180) % 360)
+                if s + 1 < len(contours[c]) and (c, s + 1) not in pairs:
+                    pairs.append((c, s + 1))
+                    rays.append(orientations[c][s + 1] % 360)
+            else:
+                # Both rays point away from p. Image y increases downwards.
+                for x, y in line.reshape(2, 2):
+                    rays.append(np.degrees(np.arctan2(p[1] - y, x - p[0])) % 360)
+
+        if len(rays) < 3:  # Ignore simple bends.
+            continue
+        rays = np.sort(rays)
+        angles = (np.roll(rays, -1) - rays) % 360
+        largest = angles.max()
+        if len(angles) == 3:
+            kind = "Y" if largest < 160 else "T" if largest <= 200 else "Arrow"
+        elif len(angles) == 4:
+            kind = "X"
+        else:
+            kind = "Star"
+        result.append({
+            **junction,
+            "contourIDs": [c for c, s in pairs],
+            "segmentIDs": [s for c, s in pairs],
+            "angles": angles,
+            "minAngle": angles.min(),
+            "maxAngle": largest,
+            "type": kind,
+        })
+    return result
+
 
 def computeJunctionAnglesTypes(junctions, vec_ld):
     """
@@ -8,16 +62,16 @@ def computeJunctionAnglesTypes(junctions, vec_ld):
 
     Parameters:
         junctions (list of dicts): The detected and cleaned up junctions.
-        vecLD (dict): The line drawing data structure for looking up line orientations and lengths.
+        vec_ld (dict): The line drawing containing the participating segments.
 
     Returns:
         list of dicts: The same junctions with fields for types, minAngle, and maxAngle added.
                        Junction type is based on maxAngle 'a', categorized as:
-                        - 'T': T junction - three segments: 160 < a < 200
-                        - 'Arrow': arrow junctions - three segments: a > 200
-                        - 'Y': Y junctions - three segments: a < 160
-                        - 'X': X junctions - four segments.
-                        - 'Star': Star junctions - more than four segments
+                        - 'T': T junction - three rays: 160 <= a <= 200
+                        - 'Arrow': arrow junctions - three rays: a > 200
+                        - 'Y': Y junctions - three rays: a < 160
+                        - 'X': X junctions - four rays.
+                        - 'Star': Star junctions - more than four rays
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -31,77 +85,5 @@ def computeJunctionAnglesTypes(junctions, vec_ld):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    thresh = 2
-    thresh_squared = thresh ** 2
-    remove_junctions = []
-
-    for j in range(len(junctions)):
-        junction = junctions[j]
-        junction_oris = []
-        p = np.array(junction['position'])
-
-        for s in range(len(junction['segmentIDs'])):
-            seg_id = junction['segmentIDs'][s]
-            this_c = junction['contourIDs'][s]
-            this_s = seg_id
-
-            # Segment coordinates
-            this_seg = np.array(vec_ld['contours'][0][this_c][this_s])
-            dist1 = np.sum((p - this_seg[:2])**2)
-            dist2 = np.sum((p - this_seg[2:])**2)
-
-            # Check proximity to segment endpoints
-            if dist1 < thresh_squared:
-                junction_oris.append(vec_ld['orientations'][this_c][this_s] % 360)
-                if this_s > 0:  # Check previous segment if exists
-                    # Prevent double consideration of the segment if it was already processed
-                    if not any((cid == this_c and sid == this_s - 1) for cid, sid in zip(junction['contourIDs'], junction['segmentIDs'])):
-                        prev_orientation = (vec_ld['orientations'][this_c][this_s-1] + 180) % 360
-                        junction_oris.append(prev_orientation)
-
-            elif dist2 < thresh_squared:
-                next_orientation = (vec_ld['orientations'][this_c][this_s] + 180) % 360
-                junction_oris.append(next_orientation)
-                if this_s + 1 < len(vec_ld['contours'][0][this_c]):  # Check next segment if exists
-                    # Again, check if the segment has not been already considered
-                    if not any((cid == this_c and sid == this_s + 1) for cid, sid in zip(junction['contourIDs'], junction['segmentIDs'])):
-                        junction_oris.append(vec_ld['orientations'][this_c][this_s+1] % 360)
-
-            else:
-                orientation1 = np.degrees(np.arctan2(p[1] - this_seg[1], p[0] - this_seg[0])) % 360
-                orientation2 = np.degrees(np.arctan2(p[1] - this_seg[3], p[0] - this_seg[2])) % 360
-                junction_oris.append(orientation1)
-                junction_oris.append(orientation2)
-
-        # Calculate angles and sort orientations
-        if junction_oris:
-            junction_oris = np.sort(junction_oris)
-            angles = np.mod(np.diff(junction_oris, append=[junction_oris[0] + 360]), 360)
-            min_angle = np.min(angles)
-            max_angle = np.max(angles)
-
-            # Assign computed values back to junction
-            junction['angles'] = angles
-            junction['minAngle'] = min_angle
-            junction['maxAngle'] = max_angle
-
-            # Determine junction type based on angles and number of segments
-            num_angles = len(angles)
-            if num_angles == 2:
-                remove_junctions.append(j)
-            elif num_angles == 3:
-                if max_angle < 160:
-                    junction['type'] = 'Y'
-                elif max_angle <= 200:
-                    junction['type'] = 'T'
-                else:
-                    junction['type'] = 'Arrow'
-            elif num_angles == 4:
-                junction['type'] = 'X'
-            elif num_angles > 4:
-                junction['type'] = 'Star'
-        else:
-            remove_junctions.append(j)  # Optionally remove junctions with no orientations calculated
-
-    # Remove junctions that should not be classified (e.g., simple bends)
-    return [junction for i, junction in enumerate(junctions) if i not in remove_junctions]
+    contours = _contours(vec_ld)
+    return _classify(junctions, contours, _orientations(contours))
