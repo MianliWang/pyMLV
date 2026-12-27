@@ -1,4 +1,8 @@
 import numpy as np
+
+from MLVcode.computeLength import _contours, _new_drawing, _image_size
+
+
 def rotateLinedrawing(vecLD, angle):
     """
     Rotates the contours in a vectorized line drawing by a specified angle.
@@ -31,36 +35,18 @@ def rotateLinedrawing(vecLD, angle):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    rotateLinedrawing = {}
-    rotateLinedrawing['originalImage'] = vecLD['originalImage'].copy()
-    rotateLinedrawing['imsize'] = vecLD['imsize'].copy()
-    rotateLinedrawing['lineMethod'] = vecLD['lineMethod'].copy()
-    rotateLinedrawing['numContours'] = vecLD['numContours'].copy()
-    rotateLinedrawing['contours'] = vecLD['contours'].copy()
-
-    centerPoint = np.array([rotateLinedrawing['imsize'][0][0],
-                            rotateLinedrawing['imsize'][0][1],
-                            rotateLinedrawing['imsize'][0][0],
-                            rotateLinedrawing['imsize'][0][1]]) / 2
-    
-    sinAngle = np.sin(np.deg2rad(angle))
-    cosAngle = np.cos(np.deg2rad(angle)) 
-    # Roun off the values to 5 decimal places
-    sinAngle = round(sinAngle, 5)
-    cosAngle = round(cosAngle, 5)
-
-    
-    for c in range(rotateLinedrawing['numContours'][0][0]):
-        offset = np.tile(centerPoint,(rotateLinedrawing['contours'][0][c].shape[0],1))
-
-        con = rotateLinedrawing['contours'][0][c] - offset
-        rot = np.zeros(con.shape)
-        rot[:,0] = cosAngle * con[:,0] - sinAngle * con[:,1]
-        rot[:,1] = sinAngle * con[:,0] + cosAngle * con[:,1]
-        rot[:,2] = cosAngle * con[:,2] - sinAngle * con[:,3]
-        rot[:,3] = sinAngle * con[:,2] + cosAngle * con[:,3]
-        rotateLinedrawing['contours'][0][c] = rot + offset
-
-    return rotateLinedrawing
-
-
+    center = _image_size(vecLD) / 2
+    if not np.isscalar(angle) or not np.isfinite(angle):
+        raise ValueError("angle must be a finite scalar")
+    degrees = float(angle) % 360
+    if degrees % 90 == 0:
+        # Make quarter turns exact, without rounding arbitrary rotations.
+        c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[int(degrees // 90)]
+    else:
+        c, s = np.cos(np.deg2rad(degrees)), np.sin(np.deg2rad(degrees))
+    transform = np.array([[c, s], [-s, c]])
+    result = []
+    for lines in _contours(vecLD):
+        xy = lines.reshape(-1, 2) - center
+        result.append((xy @ transform + center).reshape(-1, 4))
+    return _new_drawing(vecLD, result)

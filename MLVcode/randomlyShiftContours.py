@@ -1,6 +1,9 @@
 import numpy as np
 
-def randomlyShiftContours(vecLD, maxShift=None):
+from MLVcode.computeLength import _contours, _new_drawing, _image_size
+
+
+def randomlyShiftContours(vecLD, maxShift=None, *, rng=None):
     """
     Randomly shifts the contours within a vectorized line drawing.
 
@@ -15,6 +18,9 @@ def randomlyShiftContours(vecLD, maxShift=None):
                                         used for the shift in both x and y directions, 
                                         or a two-element tuple specifying the maximum 
                                         shift in the x and y directions, respectively.
+
+        rng (optional): NumPy Generator. Defaults to the global NumPy RNG.
+        Coordinates follow the MATLAB image bounds [1, width] and [1, height].
 
     Returns:
         LineDrawingStructure: A new vectorized line drawing with the shifted contours.
@@ -43,48 +49,25 @@ def randomlyShiftContours(vecLD, maxShift=None):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if maxShift is None:
-        maxShift = vecLD['imsize'][0]
+    size = _image_size(vecLD)
+    limit = size if maxShift is None else np.asarray(maxShift, dtype=float).ravel()
+    if limit.size == 1:
+        limit = np.repeat(limit, 2)
+    if limit.size != 2 or not np.all(np.isfinite(limit)) or np.any(limit < 0):
+        raise ValueError("maxShift must be one or two finite nonnegative numbers")
 
-    if len(maxShift) == 1:
-        maxShift = [maxShift, maxShift]
-
-    shiftedLD = {}
-    shiftedLD['originalImage'] = vecLD['originalImage']
-    shiftedLD['imsize'] = vecLD['imsize']
-    shiftedLD['lineMethod'] = vecLD['lineMethod']
-    shiftedLD['numContours'] = vecLD['numContours']
-    shiftedLD['contours'] = []
-
-    for c in range(vecLD['numContours']):
-        
-        # X direction
-        # Extracting all X coordinates (assuming first and third columns are X coordinates)
-        # and finding the minimum and maximum X values for contour c.
-        x_coords = np.concatenate((vecLD['contours'][c][:, 0], vecLD['contours'][c][:, 2]))
-        minX = np.min(x_coords)
-        maxX = np.max(x_coords)
-
-        lowX = np.maximum(minX-1, maxShift[0])
-        highX = np.minimum(vecLD['imsize'][0]-maxX, maxShift[0])
-        shiftX = np.random.randint(-lowX, highX)
-
-        # Y direction
-        # Extracting all Y coordinates (assuming second and fourth columns are Y coordinates)
-        # and finding the minimum and maximum Y values for contour c.
-        y_coords = np.concatenate((vecLD['contours'][c][:, 1], vecLD['contours'][c][:, 3]))
-        minY = np.min(y_coords)
-        maxY = np.max(y_coords)
-
-        lowY = np.maximum(minY-1, maxShift[1])
-        highY = np.minimum(vecLD['imsize'][1]-maxY, maxShift[1])
-        shiftY = np.random.randint(-lowY, highY)
-
-        # Shift the coordinates
-        shiftedContour = vecLD['contours'][c].copy()
-        shiftedLD['contours'][c] = vecLD['contours'][c] + shiftedContour # FIX THIS LINE 
-
-    return shiftedLD
-
-
-    
+    # MATLAB vector coordinates range from 1 through width/height inclusive.
+    integers = np.random.randint if rng is None else rng.integers
+    result = []
+    for lines in _contours(vecLD):
+        if not len(lines):
+            result.append(lines)
+            continue
+        xy = lines.reshape(-1, 2)
+        lo = np.ceil(np.maximum(1 - xy.min(axis=0), -limit)).astype(int)
+        hi = np.floor(np.minimum(size - xy.max(axis=0), limit)).astype(int)
+        if np.any(lo > hi):
+            raise ValueError("No allowed integer shift keeps this contour in the image")
+        delta = integers(lo, hi + 1)
+        result.append((xy + delta).reshape(-1, 4))
+    return _new_drawing(vecLD, result)
