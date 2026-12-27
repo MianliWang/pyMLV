@@ -1,0 +1,12 @@
+# Reproduce the verification environment on Python 3.12.
+numpy==2.1.1
+scipy==1.15.2
+pandas==2.2.3
+matplotlib==3.10.0
+pillow==11.1.0
+scikit-learn==1.6.1
+pytest==8.3.5
+pyparsing==3.2.1
+joblib==1.4.2
+python-dateutil==2.9.0.post0
+threadpoolctl==3.5.0
