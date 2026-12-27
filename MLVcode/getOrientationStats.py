@@ -1,14 +1,15 @@
 import numpy as np
-import matplotlib.pyplot as plt
+
+from MLVcode._histograms import bin_count, contour_lengths, store_rows, vectors, weighted_rows
 from MLVcode.computeOrientation import computeOrientation
-from MLVcode.computeLength import computeLength
+
 
 def getOrientationStats(vecLD, numBins=8):
     """
     Computes the orientation histogram of a vectorized line drawing, weighted by segment length.
 
-    This function calculates the histogram of orientations of line segments in a vectorized line 
-    drawing (vecLD). The histogram is weighted by the length of each line segment. The number of 
+    This function calculates the histogram of orientations of line segments in a vectorized line
+    drawing (vecLD). The histogram is weighted by the length of each line segment. The number of
     bins for the histogram can be specified.
 
     Args:
@@ -34,41 +35,17 @@ def getOrientationStats(vecLD, numBins=8):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    # Check if vecLD's orientation key exists
-    if 'orientations' not in vecLD:
-        vecLD = computeOrientation(vecLD)
-    if 'lengths' not in vecLD:
-        vecLD = computeLength(vecLD)
-
-
-    bwidth = 180/numBins
-    bins = np.arange(0, 180, bwidth)
-    binEdges = bins + bwidth/2
-    # vecLD['orientationHistograms'] = np.zeros((vecLD['numContours'][0][0], numBins))
-    # vecLD['normOrientstionHistograms'] = np.zeros((vecLD['numContours'][0][0], numBins))
-    vecLD['orientationHistograms'] = np.full((vecLD['numContours'][0][0], numBins), np.nan)
-    vecLD['normOrientstionHistograms'] = np.full((vecLD['numContours'][0][0], numBins), np.nan)
-    for c in range(vecLD['numContours'][0][0]):
-        thisHist = np.zeros(numBins)
-        thisCon = vecLD['contours'][0][c]
-        numSegments = thisCon.shape[0]
-
-        for s in range(numSegments):
-            this_ori = (vecLD['orientations'][c][s] + bwidth / 2) % 180 - bwidth / 2
-            # print(c, s, thisOri)
-            for b in range(numBins):
-                # print(this_ori, binEdges[b])
-                if this_ori < binEdges[b]: 
-                    thisHist[b] = thisHist[b] + vecLD['lengths'][0][c][s]
-                    break
-
-
-        vecLD['orientationHistograms'][c,:] = thisHist
-        vecLD['normOrientstionHistograms'][c,:] = vecLD['orientationHistograms'][c,:] / vecLD['contourLengths'][c] * 10000
-
-    vecLD['sumOrientationHistogram'] = np.sum(vecLD['orientationHistograms'], axis=0)
-    vecLD['normSumOrientationHistogram'] = vecLD['sumOrientationHistogram'] / np.sum(vecLD['contourLengths']) * 10000
-    oriHistogram = vecLD['sumOrientationHistogram']
-    vecLD['orientationBins'] = bins
-    shortName = 'ori'
-    return vecLD, oriHistogram, bins, shortName
+    count = bin_count(numBins)
+    if "orientations" not in vecLD:
+        computeOrientation(vecLD)
+    lengths = contour_lengths(vecLD, need_segments=True)
+    width = 180 / count
+    bins = np.arange(count) * width
+    edges = np.arange(count + 1) * width - width / 2
+    angles = vectors(vecLD["orientations"], lengths.size)
+    wrapped = [(angle + width / 2) % 180 - width / 2 for angle in angles]
+    rows = weighted_rows(vecLD, wrapped, edges)
+    total = store_rows(vecLD, "orientation", rows, bins, lengths)
+    # Retain the original Python spelling for existing notebooks.
+    vecLD["normOrientstionHistograms"] = vecLD["normOrientationHistograms"]
+    return vecLD, total, bins, "ori"

@@ -1,27 +1,17 @@
 import numpy as np
 
-def getMATpropertyStats(vecLD, prop, numBins = 8): # Not using property as a variable name because it is a reserved word in Python
+from MLVcode._histograms import (
+    bin_count, center_counts, contour_lengths, normalize, vectors,
+)
+
+
+def getMATpropertyStats(vecLD, prop, numBins=8):
     """
-    Computes the histogram for a MAT (Mirror, Asymmetry, Taper) property in a vectorized line drawing.
+    Count finite medial axis transform scores for each contour.
 
-    This function processes a vectorized line drawing structure and computes a histogram for a specified
-    MAT property. The property should already be computed in the vectorized line drawing structure.
-
-    Args:
-        vecLD (LineDrawingStructure): The vectorized line drawing structure with the MAT property already computed.
-        property (str): The name of the property, used to read the property from vecLD.
-        numBins (int, optional): The number of bins for the histogram. Default is 8.
-
-    Returns:
-        tuple: A tuple (vecLD, histogram, bins, shortName) where:
-            vecLD (LineDrawingStructure): The updated line drawing structure with property histogram added for each contour.
-            histogram (numpy.ndarray): The summary histogram of the property for the entire drawing.
-            bins (numpy.ndarray): A vector with the bin centers.
-            shortName (str): A shortened name of the property (first 3 letters).
-
-    Notes:
-    - This function is typically used in the context of Mirror, Asymmetry, Taper (MAT) properties of line drawings.
-    - The histogram provides a statistical summary of the specified property across the entire drawing.
+    Return the updated drawing, aggregate counts, bin centers, and the first
+    three characters of prop. Like MATLAB hist, ties go to the lower bin.
+    Both flat lists and MATLAB-style cells of pixel scores are accepted.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -35,33 +25,17 @@ def getMATpropertyStats(vecLD, prop, numBins = 8): # Not using property as a var
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    binWidth = 1/numBins
-    # bins = np.arange(binWidth, 1, binWidth) - binWidth / 2
-    # Create an array of bin edges
-    bin_edges = np.linspace(0, 1, numBins + 1)
-    # Calculate bin centers
-    bins = (bin_edges[:-1] + bin_edges[1:]) / 2
-    # print("Bins: ",bins, "\nBin Width: ",binWidth, "\nNum Bins: ",len(bins))
-    # Initializing histograms in the vecLD dictionary
-    vecLD[prop + 'Bins'] = bins
-    vecLD[prop + 'Histograms'] = np.zeros((vecLD['numContours'][0][0], numBins))
-    vecLD[prop + 'NormHistograms'] = np.zeros((vecLD['numContours'][0][0], numBins))
-
-    for c in range(vecLD['numContours'][0][0]):
-        thisProp = vecLD[prop][0][c]
-        thisProp = thisProp[~np.isnan(thisProp)]
-        # print("This Prop: ",thisProp, "\nLength of Prop: ",len(thisProp))
-        thisHist = np.histogram(thisProp, bins=bin_edges)[0]
-        # print("This Hist: ",thisHist, "\nLength of Hist: ",len(thisHist))
-        # print("C: ",c)
-        # print(vecLD[prop + 'Histograms'].shape)
-        vecLD[prop + 'Histograms'][c, :] = thisHist
-        vecLD[prop + 'NormHistograms'][c, :] = thisHist / vecLD['contourLengths'][c] * 10000
-
-    hist = np.sum(vecLD[prop + 'Histograms'], axis=0)
-    vecLD[prop + 'SumHistogram'] = hist
-    vecLD[prop + 'NormSumHistogram'] = hist / np.sum(vecLD['contourLengths']) * 10000
-    # Short name for the property
-    shortName = prop[:3]
-
-    return vecLD, hist, bins, shortName # Not using histogram as a variable name because it is a reserved word in Python
+    count = bin_count(numBins)
+    edges = np.linspace(0, 1, count + 1)
+    bins = (edges[:-1] + edges[1:]) / 2
+    lengths = contour_lengths(vecLD)
+    rows = np.zeros((len(lengths), count))
+    for c, scores in enumerate(vectors(vecLD[prop], lengths.size)):
+        rows[c] = center_counts(scores, edges)
+    total = rows.sum(axis=0)
+    vecLD[prop + "Bins"] = bins
+    vecLD[prop + "Histograms"] = rows
+    vecLD[prop + "NormHistograms"] = normalize(rows, lengths[:, None])
+    vecLD[prop + "SumHistogram"] = total
+    vecLD[prop + "NormSumHistogram"] = normalize(total, lengths.sum())
+    return vecLD, total, bins, prop[:3]

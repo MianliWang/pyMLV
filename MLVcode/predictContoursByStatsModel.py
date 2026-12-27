@@ -1,35 +1,16 @@
 import numpy as np
-import pandas as pd
-from sklearn import linear_model
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import mean_squared_error, r2_score
-from sklearn.preprocessing import StandardScaler
-# Regression
-from sklearn.linear_model import LinearRegression
 
-# Need to implement histogramToTable
-def histogramToTable(histogram, shortName, bins=None):
-    """
-    A placeholder function that should be implemented to convert histograms to table rows.
-    """
-    # Implementation depends on how histograms are stored and how they should be converted to feature values
-    pass
-
+from MLVcode.allLDHistogramsToTable import allLDHistogramsToTable
+from MLVcode.histogramToTable import histogramToTable as histogramToTable
 
 
 def predictContoursByStatsModel(vecLD, Mdl):
     """
-    Generates predictions for individual contours based on a pre-trained statistical model.
+    Predict one score per contour with a regression model fitted on named columns.
 
-    Args:
-        vecLD (dict): A dictionary representing a vectorized line drawing. This structure should
-                      already contain all relevant feature histograms for contours.
-        Mdl (scikit-learn model): A pre-trained regression model (e.g., from scikit-learn) applied to
-                                  contour features to generate predictions.
-
-    Returns:
-        numpy.ndarray: An array of predicted scores for the individual contours, in the same order as
-                       the contours in vecLD.
+    Mdl.feature_names_in_ determines the column order and subset, for example
+    ['ori_1', 'juncType_T', 'curv_4']. The drawing must contain the corresponding
+    normalized contour histograms. Return scores in drawing order.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -43,30 +24,30 @@ def predictContoursByStatsModel(vecLD, Mdl):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
+    fields = {
+        "par": "parallelismNormHistograms", "mir": "mirrorNormHistograms",
+        "sep": "separationNormHistograms", "len": "normLengthHistograms",
+        "ori": "normOrientationHistograms", "curv": "normCurvatureHistograms",
+        "juncType": "normJunctionContourHistograms",
+    }
+    if not hasattr(Mdl, "feature_names_in_"):
+        raise ValueError("Expected a model trained with named features (feature_names_in_)")
+    predictors = list(Mdl.feature_names_in_)
+    prefixes = list(dict.fromkeys(name.partition("_")[0] for name in predictors))
+    unknown = [prefix for prefix in prefixes if prefix not in fields]
+    if unknown:
+        raise ValueError(f"Unknown histogram predictors: {unknown}")
 
-    # Construct a DataFrame to hold the properties
-    predictors = Mdl.feature_names_in_  # Adjust if using a model that doesn't have this attribute
-    prop_df = pd.DataFrame(columns=predictors)
-
-    # Short names and corresponding histogram names in vecLD
-    shortNames = ['par', 'mir', 'sep', 'len', 'ori', 'curv', 'juncType']
-    histNames = ['parallelismNormHistograms', 'mirrorNormHistograms', 'separationNormHistograms',
-                 'normLengthHistograms', 'normOrientationHistograms', 'normCurvatureHistograms',
-                 'normJunctionContourHistograms']
-
-    # Fill the DataFrame with actual values
-    for shortName, histName in zip(shortNames, histNames):
-        if shortName in predictors:
-            # Assuming function histogramToTable exists and converts histograms to DataFrame rows
-            # This step requires an implementation that matches your MATLAB histogramToTable function
-            hist_df = histogramToTable(vecLD[histName], shortName, vecLD.get('junctionTypeBins', None))
-            prop_df = pd.concat([prop_df, hist_df], axis=1)
-
-    # Ensure the DataFrame columns match the model's expected features
-    prop_df = prop_df.loc[:, predictors]
-
-    # Predict scores using the statistical model
-    scores = Mdl.predict(prop_df)
-
-    return scores
-
+    n = int(np.asarray(vecLD["numContours"]).item())
+    if not n:
+        return np.empty(0)
+    table = allLDHistogramsToTable(vecLD, [fields[key] for key in prefixes], prefixes)
+    missing = [name for name in predictors if name not in table]
+    if missing:
+        raise ValueError(f"Missing histogram columns: {missing}")
+    if len(table) != n:
+        raise ValueError("Expected one row of predictors per contour")
+    scores = np.asarray(Mdl.predict(table.loc[:, predictors]))
+    if scores.shape not in ((n,), (n, 1)):
+        raise ValueError("Expected one predicted score per contour")
+    return scores.reshape(-1)

@@ -1,29 +1,15 @@
 import numpy as np
 import pandas as pd
-from histogramToTable import histogramToTable
+
+from MLVcode.histogramToTable import histogramToTable
+
 
 def allLDHistogramsToTable(vecLD, imageFeatures, shortNames):
     """
-    Converts histograms described in imageFeatures of a vectorized line drawing (vecLD) into a table.
+    Combine named histogram fields, one row per drawing or per contour.
 
-    This function processes a vectorized line drawing or a collection of such drawings. It extracts 
-    histograms for specified features and converts them into a structured table format. The table can have 
-    one row for each drawing if used for sum histograms, or as many rows as there are contours in a single 
-    drawing if used for individual contour histograms.
-
-    Args:
-        vecLD (dict or list of dicts): A vectorized line drawing with statistics for properties already computed.
-                                       If vecLD is a list of line drawings, a table with a row for each drawing is created.
-        imageFeatures (list of str): Names of the fields in vecLD to be included in the table.
-        shortNames (list of str): Short names used to name the columns of the table, corresponding to each feature.
-
-    Returns:
-        pandas.DataFrame: A DataFrame representing the histograms as a table. The number of rows depends on whether
-                          vecLD represents a single line drawing or a collection of line drawings.
-
-    Notes:
-    - The function assumes that `vecLD` and the features specified in `imageFeatures` are structured appropriately.
-    - This function is useful for statistical and comparative analysis of properties within vectorized line drawings.
+    Supply one short name for each field. 'juncType' uses junction labels
+    for the column suffixes. Other columns are numbered from one.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -37,18 +23,22 @@ def allLDHistogramsToTable(vecLD, imageFeatures, shortNames):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    histTable = pd.DataFrame()
+    features = np.asarray(imageFeatures).reshape(-1)
+    names = np.asarray(shortNames).reshape(-1)
+    if len(features) != len(names):
+        raise ValueError("Expected one short name per feature")
+    if not len(features):
+        return pd.DataFrame()
 
-    # Deal with the case of a vector of vecLD structures
-    if isinstance(vecLD, list) and len(vecLD) > 1:
-        tables = [allLDHistogramsToTable(ld, imageFeatures, shortNames) for ld in vecLD]
-        return pd.concat(tables, ignore_index=True)
-    
-    # Process each feature
-    for f, feature in enumerate(imageFeatures): # Verify this
-        bins = vecLD['junctionTypeBins'] if shortNames[f] == 'juncType' else []
-        feature_data = vecLD[feature]
-        feature_table = histogramToTable(feature_data, shortNames[f], bins)
-        histTable = pd.concat([histTable, feature_table], axis=1)
-
-    return histTable
+    drawings = np.asarray(vecLD, dtype=object).reshape(-1)
+    tables = []
+    for drawing in drawings:
+        columns = []
+        for feature, name in zip(features, names):
+            bins = drawing["junctionTypeBins"] if name == "juncType" else None
+            data = histogramToTable(drawing[feature], name, bins)
+            if columns and len(data) != len(columns[0]):
+                raise ValueError("Histogram features must have equal row counts")
+            columns.append(data)
+        tables.append(pd.concat(columns, axis=1))
+    return pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()

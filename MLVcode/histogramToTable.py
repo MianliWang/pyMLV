@@ -1,32 +1,15 @@
-import pandas as pd
+from numbers import Real
+
 import numpy as np
+import pandas as pd
 
 
-def histogramToTable(histogram,shortName,bins=[]):
+def histogramToTable(histogram, shortName, bins=None):
     """
-    Converts a histogram into a table with variable names constructed from 
-    a short name and, optionally, bin names.
+    Return a DataFrame with columns named shortName_bin, one row per histogram.
 
-    This function takes a histogram array and converts it into a structured table (DataFrame in Python). 
-    The column names of the table are constructed using a provided short name and, if provided, the 
-    names of the histogram bins.
-
-    Args:
-        histogram (numpy.ndarray): An N x M array containing N histograms with M bins each.
-        shortName (str): A string with a short name that is used to create variable names for the table. 
-                         E.g., 'ori' for orientation.
-        bins (list or numpy.ndarray, optional): The names of the histogram bins. Can be a numerical array 
-                                                or a list/array of strings. If bins is provided, the 
-                                                variable names are constructed as shortName_bin. If bins 
-                                                is omitted or empty, variable names are constructed as 
-                                                shortName_1, shortName_2, etc.
-
-    Returns:
-        pandas.DataFrame: The histogram converted into a table (DataFrame) of size N x M.
-
-    Notes:
-    - The function is useful for converting raw histogram data into a more readable and structured table format.
-    - The function assumes that the histogram array and bins (if provided) are aligned correctly in terms of dimensions.
+    A one-dimensional histogram represents a single drawing. If bin names
+    are omitted the columns are numbered starting at one.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -40,20 +23,21 @@ def histogramToTable(histogram,shortName,bins=[]):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    numVar = histogram.shape[1]
-    varNames = []
-    for v in range(numVar):
-        if len(bins) == 0:
-            varNames.append(f'{shortName}_{v+1}')
-        else:
-            if isinstance(bins, list) or isinstance(bins, tuple):
-                if isinstance(bins[v], (int, float)):
-                    varNames.append(f'{shortName}_{bins[v]}')
-                elif isinstance(bins[v], str):
-                    varNames.append(f'{shortName}_{bins[v]}')
-                else:
-                    raise ValueError(f"Don't know how to handle bin names of type: {type(bins[v])}")
-            else:
-                raise ValueError(f"Don't know how to handle bins of type: {type(bins)}")
-            
-    return pd.DataFrame(histogram,columns=varNames)
+    rows = np.atleast_2d(histogram)
+    if rows.ndim != 2:
+        raise ValueError("Expected a histogram vector or matrix")
+    width = rows.shape[1]
+    if bins is None or np.size(bins) == 0:
+        labels = range(1, width + 1)
+    else:
+        labels = np.asarray(bins, dtype=object).reshape(-1)
+        if len(labels) != width:
+            raise ValueError("Expected one bin name per histogram column")
+    columns = []
+    for value in labels:
+        if isinstance(value, Real):
+            value = f"{value:g}"
+        elif not isinstance(value, str):
+            raise ValueError("Bin names must be numbers or strings")
+        columns.append(f"{shortName}_{value}")
+    return pd.DataFrame(rows, columns=columns)
