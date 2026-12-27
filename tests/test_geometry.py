@@ -39,6 +39,18 @@ def single_junction(*contours):
     return j
 
 
+@pytest.mark.parametrize("gap, label", [(160 - 1e-10, "Y"), (160, "T"),
+                                         (200, "T"), (200 + 1e-10, "Arrow")])
+def test_rotating_classification_boundaries(gap, label):
+    fixed = dict(position=[32, 32], contourIDs=[0, 1, 2], segmentIDs=[0, 0, 0])
+    for rotation in range(180):
+        angles = np.deg2rad(np.array([0, gap, 180 + gap / 2]) + rotation)
+        lines = [[[32, 32, 32 + 12 * np.cos(a), 32 - 12 * np.sin(a)]] for a in angles]
+        result, = computeJunctionAnglesTypes([fixed], drawing(*lines))
+        assert result["type"] == label
+        assert abs(result["maxAngle"] - gap) < 1e-12
+
+
 def test_nested_unsigned_segments_and_zero_based_ids():
     # Same row-cell layout returned by scipy.io.loadmat before squeezing.
     cells = np.empty((1, 2), dtype=object)

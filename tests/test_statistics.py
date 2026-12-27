@@ -88,11 +88,14 @@ def test_zero_based_junctions_angle_ties_and_filter():
 
 
 def test_roundoff_near_junction_bin_edge_preserves_measured_angles():
-    angles = [90 - np.spacing(360.), 90 + np.spacing(360.), 90 + 1e-10]
+    # The two central inputs were observed for Snodgrass drawing 27,
+    # junction 52, on separate math libraries.
+    angles = [90 - np.spacing(360.), 90 + np.spacing(360.),
+              90.000000000000227, 90.000000000000242, 90 + 2e-12, 90 + 1e-10]
     d = dict(numContours=2, contourLengths=[10, 20], junctions=[
         dict(type="T", contourIDs=[0, 1], minAngle=x) for x in angles])
     _, hist, _, _ = getJunctionStats(d)
-    assert_array_equal(hist[1], [0, 0, 0, 0, 0, 2, 1, 0])
+    assert_array_equal(hist[1], [0, 0, 0, 0, 0, 4, 2, 0])
     assert [j["minAngle"] for j in d["junctions"]] == angles
 
 

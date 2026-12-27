@@ -66,9 +66,10 @@ def getJunctionStats(vecLD, numAngleBins=8, junctionTypes=None):
 
     edges = np.linspace(0, 120, count + 1)
     bins = (edges[:-1] + edges[1:]) / 2
-    # In a difference of two computed directions, an exact midpoint can
-    # drift a few ulps. Resolve these ties downwards without changing rays.
-    angle_hist = center_counts(np.asarray(angles, dtype=float) - 4 * np.spacing(360.0), edges)
+    # Match the MATLAB midpoint policy. Allow 1e-12 degrees for roundoff
+    # in coordinates and both directions, leaving measured rays unchanged.
+    tie_tolerance = 1e-12
+    angle_hist = center_counts(np.asarray(angles, dtype=float) - tie_tolerance, edges)
     vecLD["junctionContourHistograms"] = rows
     vecLD["normJunctionContourHistograms"] = normalize(rows, lengths[:, None])
     vecLD["normJuctionContourHistograms"] = vecLD["normJunctionContourHistograms"]

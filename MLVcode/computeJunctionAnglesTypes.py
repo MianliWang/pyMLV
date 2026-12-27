@@ -38,7 +38,14 @@ def _classify(junctions, contours, orientations):
         angles = (np.roll(rays, -1) - rays) % 360
         largest = angles.max()
         if len(angles) == 3:
-            kind = "Y" if largest < 160 else "T" if largest <= 200 else "Arrow"
+            # Allow roundoff at both inclusive T boundaries, in degrees.
+            tolerance = 1e-12
+            if largest < 160 - tolerance:
+                kind = "Y"
+            elif largest > 200 + tolerance:
+                kind = "Arrow"
+            else:
+                kind = "T"
         elif len(angles) == 4:
             kind = "X"
         else:
