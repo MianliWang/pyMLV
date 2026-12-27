@@ -1,13 +1,13 @@
-import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.colors import is_color_like
+import numpy as np
+
 from MLVcode.drawLinedrawing import drawLinedrawing
-import warnings
+from MLVcode.generateFeatureDensityMap import _junction_points
 
 
-def drawJunctions(Junctions,
-                  types = ['T', 'Y', 'X', 'Arrow', 'Star'],
-                  MarkerSize = 10,
-                  colors = None):
+def drawJunctions(Junctions, types=("T", "Y", "X", "Arrow", "Star"),
+                  MarkerSize=10, colors=None, *, ax=None):
     """
     Draws the junctions into the current figure.
 
@@ -16,15 +16,17 @@ def drawJunctions(Junctions,
             Alternatively, you can provide the entire vectorized line drawing with the junctions included (LineDrawingStructure).
 
         types (list of str, optional): A list of junction types to be drawn in order. You can use any combination of 'T', 'Y', 'X', 'Arrow', 'Star'.
-            Default is an empty list, which means all junctions are drawn.
+            Pass an empty list to include all junctions.
 
-        MarkerSize (int, optional): The size of the marker for the junctions. Default is 5.
+        MarkerSize (int, optional): The size of the marker for the junctions. Default is 10.
 
         colors (array-like, optional): An Nx3 array of RGB values to be used as colors for the markers.
             Default is to use the default color map specified by Matplotlib for line plots.
 
+        ax (optional): Existing Matplotlib axes.
+
     Returns:
-        None
+        The axes containing the drawing.
 
     See also:
         drawLinedrawing
@@ -42,50 +44,27 @@ def drawJunctions(Junctions,
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    # Need to edit and verify this function
-    if not isinstance(types, (list, tuple)):
-        types = [types]
-    
-    # Special case of a vectorized line drawing
-    if 'contours' in Junctions[0].keys():
-        drawLinedrawing(Junctions)
-        Junctions = Junctions['junctions']
-    
-    if len(Junctions[0]) == 0:
-        warnings.warn('No junctions to plot.')
-
-    junctionTypes = [j['type'] for j in Junctions]
-
-    types = np.unique(junctionTypes)
-
-    if colors is None:
-        default_colors = plt.rcParams['axes.prop_cycle'].by_key()['color']
-        colors = [default_colors[i % len(default_colors)] for i in range(len(types))]
-
-    
-    positions = np.array([j['position'] for j in Junctions]).reshape(-1,2)
-    print()
-    h = []
-    for t in range(len(types)):
-        typeIdx = [types[t] == junction_type for junction_type in junctionTypes]
-        trueIdx = np.where(typeIdx)
-        Idx = positions[trueIdx]
-       
-        color_Idx = np.repeat([colors[t]], len(Idx), axis=0)
-        plot = plt.scatter(Idx[:,0], Idx[:,1],
-                            c=color_Idx,  # Repeat the color for each matching position
-                            s=MarkerSize*2,
-                            marker='o',
-                            edgecolors=colors[t],
-                            alpha=1.0)
-        h.append(plot)
-
-    # Put a legend to the right of the current axis
-    plt.legend(h,types,loc='center left', bbox_to_anchor=(1, 1))
-    plt.title('Junctions')
-
-
-    # plt.legend(h, types)
-    plt.gca().get_legend().set_visible(True)
-
-    plt.show()
+    if isinstance(Junctions, dict) and "contours" in Junctions:
+        ax = drawLinedrawing(Junctions, ax=ax)
+        Junctions = Junctions.get("junctions", [])
+    if ax is None:
+        ax = plt.gca()
+    kinds, points = _junction_points(Junctions)
+    if types is None or not np.size(types):
+        types = list(dict.fromkeys(kinds))
+    requested = np.asarray(types).ravel().tolist()
+    present = [kind for kind in requested if kind in kinds]
+    if colors is None or not np.size(colors):
+        colors = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+    elif is_color_like(colors):
+        colors = [colors]
+    for t, kind in enumerate(present):
+        x, y = points[kinds == kind].T
+        ax.scatter(x, y, color=colors[t % len(colors)], s=MarkerSize ** 2,
+                   marker="o", label=kind, zorder=3)
+    if present:
+        ax.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False)
+    ax.set_aspect("equal")
+    ax.yaxis.set_inverted(True)
+    ax.set_title("Junctions")
+    return ax

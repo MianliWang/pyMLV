@@ -1,10 +1,27 @@
-import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.collections import LineCollection
+import numpy as np
+
+from MLVcode.computeLength import _contours
+from MLVcode.renderLinedrawing import _size
 
 
-def drawLinedrawing(vecLD,
-                    lineWidth=1,
-                    color = [0,0,0]):
+def _draw_segments(vecLD, colors, line_width, ax):
+    """Draw independent x1,y1,x2,y2 segments in image coordinates."""
+    contours = _contours(vecLD)
+    width, height = _size(vecLD["imsize"])
+    if ax is None:
+        _, ax = plt.subplots()
+    if any(len(lines) for lines in contours):
+        segments = np.concatenate(contours).reshape(-1, 2, 2)
+        ax.add_collection(LineCollection(segments, colors=colors, linewidths=line_width))
+    ax.set_aspect("equal")
+    ax.set(xlim=(0, width), ylim=(height, 0), xticks=[], yticks=[])
+    ax.set_axis_off()
+    return ax
+
+
+def drawLinedrawing(vecLD, lineWidth=1, color=(0, 0, 0), *, ax=None):
     """
     Draws a line drawing from a data structure into a figure.
 
@@ -13,8 +30,10 @@ def drawLinedrawing(vecLD,
         linewidth (int, optional): The width of the contour lines in pixels. Default is 1.
         color (list of int, optional): The RGB color for drawing the contours. Default is [0, 0, 0] (black).
 
+        ax (optional): Existing Matplotlib axes.
+
     Returns:
-        None
+        The axes containing the drawing.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -28,22 +47,8 @@ def drawLinedrawing(vecLD,
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    fig, ax = plt.subplots()
-    for i in range(vecLD['numContours'][0][0]):
-        thisC = vecLD['contours'][0][i]
-        X_1 = thisC[:,0]
-        Y_1 = thisC[:,1]
-        X_2 = thisC[-1:,2]
-        Y_2 = thisC[-1:,3]
-        X = np.concatenate((X_1, X_2))
-        Y = np.concatenate((Y_1, Y_2))
-        ax.plot(X, Y,'-' , color=color, linewidth=lineWidth)
-
-    ax.set_aspect('equal')
-    ax.set_xlim([0, vecLD['imsize'][0][0]])
-    ax.set_ylim([0, vecLD['imsize'][0][1]])
-    ax.invert_yaxis()
-    ax.set_xticks([])
-    ax.set_yticks([])
-    ax.axis('off')  
-    plt.title('Original - '+vecLD['originalImage'][0])
+    ax = _draw_segments(vecLD, color, lineWidth, ax)
+    names = np.asarray(vecLD.get("originalImage", "")).ravel()
+    title = f"Original - {names[0]}" if names.size and names[0] else "Original"
+    ax.set_title(title)
+    return ax

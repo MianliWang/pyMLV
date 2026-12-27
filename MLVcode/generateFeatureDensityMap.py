@@ -1,5 +1,36 @@
 import numpy as np
-import cv2
+from PIL import Image, ImageDraw
+from scipy.ndimage import gaussian_filter
+
+from MLVcode.computeColorIndex import _segment_values
+from MLVcode.renderLinedrawing import _size
+
+
+def _junction_points(junctions):
+    """Normalize Python dictionaries and scipy.io.loadmat records."""
+    if isinstance(junctions, dict):
+        junctions = [junctions]
+    elif isinstance(junctions, np.ndarray):
+        junctions = junctions.ravel()
+    kinds, positions = [], []
+    for item in junctions:
+        kinds.extend(np.asarray(item["type"]).reshape(-1).tolist())
+        positions.extend(np.asarray(item["position"], dtype=float).reshape(-1, 2))
+    points = np.asarray(positions, dtype=float).reshape(-1, 2)
+    if len(kinds) != len(points) or not np.all(np.isfinite(points)):
+        raise ValueError("Each junction must have a type and a finite position")
+    return np.asarray(kinds, dtype=str), points
+
+
+def _mat_samples(vecLD, name):
+    x, y, scores = (np.asarray(vecLD[name + key], dtype=float).ravel()
+                    for key in ("_allX", "_allY", "_allScores"))
+    if not len(x) == len(y) == len(scores):
+        raise ValueError("Expected one x and y coordinate per MAT score")
+    if not np.all(np.isfinite([x, y])) or np.any(x != np.floor(x)) or np.any(y != np.floor(y)):
+        raise ValueError("Expected finite integer MAT pixel coordinates")
+    return x.astype(int), y.astype(int), scores
+
 
 def generateFeatureDensityMap(vecLD, property, smoothingSigma=0, junctionTypes=None):
     """
@@ -8,7 +39,8 @@ def generateFeatureDensityMap(vecLD, property, smoothingSigma=0, junctionTypes=N
 
     This function creates a density map based on the specified contour property present in the vectorized
     line drawing. If smoothing is requested, it applies a 2D Gaussian smoothing operation with the specified
-    standard deviation.
+    standard deviation. Coordinates use zero-based x and y. The image shape follows
+    [height, width], reversing the two entries of vecLD["imsize"].
 
     Args:
         vecLD (dict): The vectorized line drawing data structure with the contour property already computed.
@@ -41,115 +73,57 @@ def generateFeatureDensityMap(vecLD, property, smoothingSigma=0, junctionTypes=N
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    # Function implementation goes here
+    name = property.lower()
+    size = vecLD["imsize"] if "imsize" in vecLD else (vecLD["width"], vecLD["height"])
+    width, height = np.rint(_size(size)).astype(int)
+    if width < 1 or height < 1:
+        raise ValueError("Image size must round to at least one pixel per dimension")
+    if not np.isfinite(smoothingSigma) or smoothingSigma < 0:
+        raise ValueError("smoothingSigma must be finite and nonnegative")
 
-    FDM = np.zeros((vecLD['height'], vecLD['width']), dtype=np.float32)
+    def smooth(values):
+        if not smoothingSigma:
+            return values
+        # MATLAB imgaussfilt uses replicated padding and a 2-sigma radius.
+        return gaussian_filter(values, smoothingSigma, mode="nearest",
+                               radius=int(np.ceil(2 * smoothingSigma)))
 
-    # Switch case for different properties
-    if property == 'orientation':
-        xMap = np.zeros((vecLD['height'], vecLD['width']), dtype=np.float32)
-        yMap = np.zeros((vecLD['height'], vecLD['width']), dtype=np.float32)
-
-        for c in range(vecLD['numContours']):
-            oris = np.mod(vecLD['orientations'][c], 180)
-            sinAngle = np.sin(np.radians(oris))
-            cosAngle = np.cos(np.radians(oris))
-
-            for s in range(len(vecLD['contours'][c])): # VERIFY THIS
-                thisMap = np.zeros((vecLD['imsize'][1], vecLD['imsize'][0], 3), dtype=np.uint8)
-                # Draw the line
-                pt1 = (int(vecLD['contours'][c][s][0]), int(vecLD['contours'][c][s][1]))
-                pt2 = (int(vecLD['contours'][c][s][2]), int(vecLD['contours'][c][s][3]))
-                cv2.line(thisMap, pt1, pt2, (255, 0, 0), 1)
-                thisMap = thisMap[:, :, 0]  # Extract the red channel where the line was drawn
-                thisIdx = (thisMap > 0)
-
-                # Update xMap and yMap where thisMap is non-zero
-                xMap[thisIdx] = sinAngle[s]
-                yMap[thisIdx] = cosAngle[s]
-
-        if smoothingSigma > 0: # 
-            xMap = cv2.GaussianBlur(xMap, (0, 0), smoothingSigma)
-            yMap = cv2.GaussianBlur(yMap, (0, 0), smoothingSigma)
-        
-        FDM = np.degrees(np.arctan2(yMap, xMap))
-
-    elif property == 'length':
-        for c in range(vecLD['numContours']):
-            thisMap = np.zeros((vecLD['imsize'][1], vecLD['imsize'][0], 3), dtype=np.uint8)
-            for s in range(len(vecLD['contours'][c])):
-                # Draw the line
-                pt1 = (int(vecLD['contours'][c][s][0]), int(vecLD['contours'][c][s][1]))
-                pt2 = (int(vecLD['contours'][c][s][2]), int(vecLD['contours'][c][s][3]))
-                cv2.line(thisMap, pt1, pt2, (255, 0, 0), 1)
-            thisMap = thisMap[:, :, 0]
-            FDM[thisMap > 0] = vecLD['contourLengths'][c]
-
-        if smoothingSigma > 0:
-            FDM = cv2.GaussianBlur(FDM, (0, 0), smoothingSigma)
-
-    elif property == 'curvature':
-        for c in range(vecLD['numContours']):
-            for s in range(len(vecLD['contours'][c])):
-                thisMap = np.zeros((vecLD['imsize'][1], vecLD['imsize'][0], 3), dtype=np.uint8)
-                # Draw the line
-                pt1 = (int(vecLD['contours'][c][s][0]), int(vecLD['contours'][c][s][1]))
-                pt2 = (int(vecLD['contours'][c][s][2]), int(vecLD['contours'][c][s][3]))
-                cv2.line(thisMap, pt1, pt2, (255, 0, 0), 1)
-                thisMap = thisMap[:, :, 0]
-                FDM[thisMap > 0] = vecLD['curvatures'][c][s]
-        
-        if smoothingSigma > 0:
-            FDM = cv2.GaussianBlur(FDM, (0, 0), smoothingSigma)
-        
-    elif property == 'junctions':
-        if junctionTypes is None:
-            junctionTypes = {}
-        junctionTypes = {vecLD['junctions']['type']} # FIX THIS BASED ON STRUCTURE OF ARGUEMENTS
-
-        for j in range(len(vecLD['junctions'])):
-            if vecLD['junctions']['type'][j] in junctionTypes:
-                pos = np.round(vecLD['junctions']['position'][j])
-                # Make sure we're in bounds
-                if pos[0] < 1:
-                    pos[0] = 1
-                if pos[0] > vecLD['imsize'][0]:
-                    pos[0] = vecLD['imsize'][0]
-                if pos[1] < 1:
-                    pos[1] = 1
-                if pos[1] > vecLD['imsize'][1]:
-                    pos[1] = vecLD['imsize'][1]
-
-                # Set the point in the map
-                FDM[int(pos[1]), int(pos[0])] = 1
-        
-        if smoothingSigma > 0:
-            FDM = cv2.GaussianBlur(FDM, (0, 0), smoothingSigma)
-
-    elif property == 'mirror':
-        for p in range(len(vecLD['mirror_allScores'])):
-            FDM[vecLD['mirror_allY'][p], vecLD['mirror_allX'][p]] = vecLD['mirror_allScores'][p]
-        
-        if smoothingSigma > 0:
-            FDM = cv2.GaussianBlur(FDM, (0, 0), smoothingSigma)
-
-    elif property == 'parallelism':
-        for p in range(len(vecLD['parallelism_allScores'])):
-            FDM[vecLD['parallelism_allY'][p], vecLD['parallelism_allX'][p]] = vecLD['parallelism_allScores'][p]
-        
-        if smoothingSigma > 0:
-            FDM = cv2.GaussianBlur(FDM, (0, 0), smoothingSigma)
-
-    elif property == 'separation':
-        for p in range(len(vecLD['separation_allScores'])):
-            FDM[vecLD['separation_allY'][p], vecLD['separation_allX'][p]] = vecLD['separation_allScores'][p]
-        
-        if smoothingSigma > 0:
-            FDM = cv2.GaussianBlur(FDM, (0, 0), smoothingSigma)
-
+    if name in ("orientation", "curvature", "length"):
+        contours, rows = _segment_values(vecLD, name)
+        # Draw labels once. Later segments replace earlier ones at a crossing.
+        image = Image.new("I", (width, height), color=0)
+        pen = ImageDraw.Draw(image)
+        index = 0
+        for lines in contours:
+            for line in np.rint(lines).astype(int):
+                index += 1
+                pen.line(line.tolist(), fill=index)
+        labels = np.asarray(image)
+        values = np.concatenate([np.zeros(1), *rows])
+        if name == "orientation":
+            # Axial orientations wrap at 180 degrees. Average vectors whose
+            # angles are doubled, excluding pixels without a segment.
+            angles = np.deg2rad(2 * (values % 180))
+            x, y = np.cos(angles), np.sin(angles)
+            x[0] = y[0] = 0
+            x[np.abs(x) < 1e-15] = 0
+            y[np.abs(y) < 1e-15] = 0
+            angle = np.rad2deg(np.arctan2(smooth(y[labels]), smooth(x[labels]))) / 2
+            return (angle % 180).astype(np.float32) % 180
+        density = values[labels]
+    elif name == "junctions":
+        kinds, points = _junction_points(vecLD.get("junctions", []))
+        if junctionTypes is not None and np.size(junctionTypes):
+            points = points[np.isin(kinds, np.asarray(junctionTypes).reshape(-1))]
+        x, y = np.clip(np.rint(points), 0, [width - 1, height - 1]).astype(int).T
+        density = np.zeros((height, width))
+        density[y, x] = 1
+    elif name in ("mirror", "parallelism", "separation", "taper"):
+        x, y, scores = _mat_samples(vecLD, name)
+        if np.any((x < 0) | (y < 0) | (x >= width) | (y >= height)):
+            raise ValueError("MAT coordinates fall outside the image")
+        density = np.zeros((height, width))
+        density[y, x] = scores
     else:
-        raise ValueError(f'Invalid property [{property}] specified. Valid options include: length, curvature, orientation, junctions, mirror, parallelism, separation.')
-    return FDM
-
-
-                         
+        raise ValueError(f"Unknown property: {property}")
+    return smooth(density).astype(np.float32)

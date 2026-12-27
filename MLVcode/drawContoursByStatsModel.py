@@ -1,10 +1,13 @@
-import numpy as np
-import matplotlib.pyplot as plt
+from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
-from matplotlib.cm import ScalarMappable, jet
-from predictContoursByStatsModel import predictContoursByStatsModel
+import numpy as np
 
-def drawContoursByStatsModel(vecLD, Mdl, lineWidth=1, includeColorbar=True):
+from MLVcode.computeLength import _contours
+from MLVcode.drawLinedrawing import _draw_segments
+from MLVcode.predictContoursByStatsModel import predictContoursByStatsModel
+
+
+def drawContoursByStatsModel(vecLD, Mdl, lineWidth=1, includeColorbar=True, *, ax=None):
     """
     Draws a colored line drawing with line color determined by the predictions of Mdl for each contour.
 
@@ -13,6 +16,10 @@ def drawContoursByStatsModel(vecLD, Mdl, lineWidth=1, includeColorbar=True):
         Mdl (model): The pre-trained regression model to be applied to contour features.
         lineWidth (int, optional): The width of the contour lines in pixels. Defaults to 1.
         includeColorbar (bool, optional): Whether to include a colorbar. Defaults to True.
+        ax (optional): Existing Matplotlib axes.
+
+    Returns:
+        The axes containing the drawing.
         
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -26,43 +33,21 @@ def drawContoursByStatsModel(vecLD, Mdl, lineWidth=1, includeColorbar=True):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    # Assuming predictContoursByStatsModel returns a list or array of scores
-    scores = predictContoursByStatsModel(vecLD, Mdl)
-    maxScore = np.max(scores)
-    minScore = np.min(scores)
-    normScores = (scores - minScore) / (maxScore - minScore)
-    
-    # Mapping normalized scores to colors using jet colormap
-    cmap = jet()
-    norm = Normalize(vmin=minScore, vmax=maxScore)
-    sm = ScalarMappable(norm=norm, cmap=cmap)
-    
-    plt.figure()
-    for c, contour in enumerate(vecLD['contours']):
-        # Extracting X and Y coordinates
-        X, Y = contour[:, 0], contour[:, 1]
-        color = sm.to_rgba(scores[c])
-        
-        # Plotting each contour with its predicted color
-        plt.plot(X, Y, '-', color=color, linewidth=lineWidth)
-    
-    plt.gca().set_aspect('equal', adjustable='box')
-    plt.xticks([])
-    plt.yticks([])
-    plt.axis('on' if includeColorbar else 'off')
-    
-    if includeColorbar:
-        # Adding colorbar with custom ticks and labels
-        cbar = plt.colorbar(sm, ticks=[minScore, (maxScore + minScore) / 2, maxScore])
-        cbar.ax.set_yticklabels([f'{minScore:.2f}', f'{(maxScore + minScore) / 2:.2f}', f'{maxScore:.2f}'])
-    
-    plt.axis([0, vecLD['imsize'][0], 0, vecLD['imsize'][1]])
-    plt.show()
+    scores = np.asarray(predictContoursByStatsModel(vecLD, Mdl), dtype=float).ravel()
+    contours = _contours(vecLD)
+    if len(scores) != len(contours) or not np.all(np.isfinite(scores)):
+        raise ValueError("Expected one finite model score per contour")
+    if not len(scores):
+        return _draw_segments(vecLD, [], lineWidth, ax)
 
-# def predictContoursByStatsModel(vecLD, Mdl):
-#     """
-#     Stub for predictContoursByStatsModel function.
-#     Implement based on your ML model and feature extraction.
-#     """
-#     # Dummy implementation - replace with actual prediction logic
-#     return np.random.rand(len(vecLD['contours']))  # Example: Random scores for illustration
+    low, high = scores.min(), scores.max()
+    # A constant prediction maps to one color and one tick, with an explicit
+    # nonzero range to keep the colorbar and line colors synchronized.
+    norm = Normalize(low, high) if high > low else Normalize(low - 0.5, high + 0.5)
+    scale = ScalarMappable(norm=norm, cmap="jet")
+    colors = np.repeat(scale.to_rgba(scores), [len(lines) for lines in contours], axis=0)
+    ax = _draw_segments(vecLD, colors, lineWidth, ax)
+    if includeColorbar:
+        ticks = np.linspace(low, high, 3) if high > low else [low]
+        ax.figure.colorbar(scale, ax=ax, ticks=ticks)
+    return ax

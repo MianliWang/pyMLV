@@ -1,9 +1,9 @@
-import warnings
 from MLVcode.drawLinedrawing import drawLinedrawing
 from MLVcode.drawLinedrawingProperty import drawLinedrawingProperty
 from MLVcode.drawMATproperty import drawMATproperty
 
-def drawThisProperty(vecLD, property):
+
+def drawThisProperty(vecLD, property, *, ax=None):
     """
     Draws specific properties of a vectorized line drawing based on the specified property.
 
@@ -17,20 +17,13 @@ def drawThisProperty(vecLD, property):
         'original', 'length', 'orientation', 'curvature', 'junctions', 'parallelism', 
         'separation', and 'mirror'. The function is case-insensitive.
 
+        ax (optional): Existing Matplotlib axes.
+
     Returns:
-        None: The function does not return a value but visualizes the specified property 
-        of the line drawing.
+        The axes containing the drawing.
 
     Raises:
-        Warning: If an unknown property is specified, a warning is issued.
-
-    Notes:
-    - The function modifies the 'property' parameter by converting it to lowercase for 
-      case-insensitive comparison.
-    - Visualization is handled by different functions based on the property. 
-      For 'original', it calls 'drawLinedrawing', for properties like 'length', 
-      'orientation', 'curvature', and 'junctions', it calls 'drawLinedrawingProperty', 
-      and for 'parallelism', 'separation', and 'mirror', it calls 'drawMATproperty'.
+        ValueError: If the property is unknown.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -44,14 +37,11 @@ def drawThisProperty(vecLD, property):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    property = property.lower()
-    if property == 'original':
-        drawLinedrawing(vecLD)
-    elif property in ['length', 'orientation', 'curvature', 'junctions']:
-        drawLinedrawingProperty(vecLD, property)
-    elif property in ['parallelism', 'separation', 'mirror']:
-        drawMATproperty(vecLD, property)
-    else:
-        warnings.warn('Unknown property: ' + property)
-        return
-    return
+    name = property.lower()
+    if name == "original":
+        return drawLinedrawing(vecLD, ax=ax)
+    if name in ("length", "orientation", "curvature", "junctions"):
+        return drawLinedrawingProperty(vecLD, name, ax=ax)
+    if name in ("parallelism", "separation", "mirror", "taper"):
+        return drawMATproperty(vecLD, name, ax=ax)
+    raise ValueError(f"Unknown property: {property}")

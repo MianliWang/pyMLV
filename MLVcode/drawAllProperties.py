@@ -1,13 +1,13 @@
 import math
-import warnings
+
 import matplotlib.pyplot as plt
+
 from MLVcode.drawThisProperty import drawThisProperty
 
 
-def drawAllProperties(vecLD, mode='subplot', properties=['Original','Length',
-                                               'Orientation','Curvature',
-                                               'Junctions','Mirror',
-                                               'Parallelism','Separation']):
+def drawAllProperties(vecLD, mode="subplot",
+                      properties=("Original", "Length", "Orientation", "Curvature",
+                                  "Junctions", "Mirror", "Parallelism", "Separation")):
     """
     Draws the original line drawing and all of its properties.
 
@@ -19,8 +19,8 @@ def drawAllProperties(vecLD, mode='subplot', properties=['Original','Length',
                      default: ['Original', 'Length', 'Orientation', 'Curvature', 'Junctions', 'mirror', 'parallelism', 'separation']
 
     Return:
-        figIDs - a vector of the figure IDs of the individual figures.
-                 just one ID for mode = 'subplots'
+        A single Matplotlib figure in subplot mode or a list of figures
+        in separate mode. Call plt.show() when ready to display them.
 
     See also drawLinedrawing, drawLinedrawingProperty
 
@@ -36,24 +36,18 @@ def drawAllProperties(vecLD, mode='subplot', properties=['Original','Length',
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if not isinstance(properties, list):
-        properties = [properties]
-    numProps = len(properties)
+    names = [properties] if isinstance(properties, str) else list(properties)
+    if mode == "separate":
+        return [drawThisProperty(vecLD, name).figure for name in names]
+    if mode != "subplot":
+        raise ValueError(f"Unknown mode: {mode}")
+    if not names:
+        return plt.figure()
 
-    # Switch statement for the mode
-    if mode == 'subplot':
-        # ceil(sqrt(numProps))
-        m = math.ceil(math.sqrt(numProps))
-        n = math.ceil(numProps / m)
-        # Define a figure
-        # figIDs, ax = plt.subplots(m, n)
-        for p in range(numProps):
-            # plt.subplot(m, n, p+1)
-            drawThisProperty(vecLD, properties[p])
-    elif mode == 'separate':
-        figIDs = []
-        for p in range(numProps):
-            figIDs.append(plt.figure())
-            drawThisProperty(vecLD, properties[p])
-    else:
-        warnings.warn('Unknown mode: ' + mode)
+    rows = math.ceil(math.sqrt(len(names)))
+    cols = math.ceil(len(names) / rows)
+    fig = plt.figure(figsize=(5 * cols, 4 * rows), layout="constrained")
+    for i, name in enumerate(names, 1):
+        ax = fig.add_subplot(rows, cols, i)
+        drawThisProperty(vecLD, name, ax=ax)
+    return fig

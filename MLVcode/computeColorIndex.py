@@ -1,6 +1,33 @@
 import numpy as np
-import matplotlib.pyplot as plt
-import warnings
+from matplotlib import colormaps
+
+from MLVcode._histograms import contour_lengths, vectors
+from MLVcode.computeCurvature import computeCurvature
+from MLVcode.computeLength import _contours
+from MLVcode.computeOrientation import computeOrientation
+
+
+def _segment_values(vecLD, name):
+    """Align one value with each independent segment, preserving cached data."""
+    contours = _contours(vecLD)
+    if name == "length":
+        lengths = contour_lengths(vecLD.copy())
+        values = [np.full(len(lines), length) for lines, length in zip(contours, lengths)]
+    elif name in ("orientation", "curvature"):
+        key = name + "s"
+        if key not in vecLD:
+            compute = computeOrientation if name == "orientation" else computeCurvature
+            vecLD = compute(vecLD.copy())
+        values = vectors(vecLD[key], len(contours))
+    else:
+        raise ValueError(f"Unknown property: {name}")
+    for segments, row in zip(contours, values):
+        if len(row) != len(segments) or not np.all(np.isfinite(row)):
+            raise ValueError(f"Expected one finite {name} per segment")
+        if name != "orientation" and np.any(row < 0):
+            raise ValueError(f"Negative {name} values are not supported")
+    return contours, values
+
 
 def computeColorIndex(vecLD, property):
     """
@@ -13,8 +40,8 @@ def computeColorIndex(vecLD, property):
 
     Returns:
         tuple: A tuple containing:
-            - colorIdx (list): A list with one vector per cell, specifying the index into the color map for each line segment.
-            - cmap (str): The color map appropriate for this property.
+            - colorIdx (list): A list with one vector per cell, specifying one-based indices (1 to 256).
+            - cmap: Matplotlib colormap. Use cmap(indices - 1) to look up colors.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -28,50 +55,23 @@ def computeColorIndex(vecLD, property):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    property = property.lower()
-    colorIdx = []
-    numCols = 256
-
-    if property == 'length':
-        # Log 10 of the length
-        allLengths = np.log10(vecLD['contourLengths']+1)
-        minProp = np.min(allLengths)
-        maxProp = np.max(allLengths)
-        col = np.round((allLengths - minProp) / (maxProp - minProp) * (numCols - 1) + 1).astype(int)
-        for c in range(vecLD['numContours'][0][0]):
-            colorIdx.append(np.zeros(len(vecLD['contours'][0][c])) + col[c])
-        cmap = plt.get_cmap('jet', numCols)
-    elif property == 'curvature':
-        allCurv = []
-        rowCurv = []
-        for i in range(len(vecLD['curvatures'])):
-            val1  = np.squeeze(vecLD['curvatures'][i]).astype(float)
-            # print(val1)
-            # Check if 0-d array
-            if val1.ndim == 0:
-                allCurv.append(0.0)
-                rowCurv.append(np.array([0.0]))
-            else:
-                for j in val1:
-                    allCurv.append(j)
-                rowCurv.append(val1)
-        allCurv = np.log10(np.array(allCurv)+1)
-        maxProp = np.max(allCurv)*0.8 # Here we're fudging the range a little so that high curvatures are emphasized more
-        minProp = np.min(allCurv)
-        max_min = maxProp - minProp
-        for i in range(vecLD['numContours'][0][0]):
-            # curv_log = np.log10(rowCurv[i] + 1)
-            # scaled_value = (curv_log - minProp) / (max_min + 1e-10) * 255 + 1
-            # colorIdx.append(int(np.minimum(np.round(scaled_value), 256)))
-            colorIdx.append(np.minimum(np.round((np.log10(rowCurv[i]+1)-minProp)/(max_min+1e-10)*(255)+1),256))
-        cmap = plt.get_cmap('jet', numCols)
-    elif property == 'orientation':
-        colorIdx = []
-        for c in range(vecLD['numContours'][0][0]):
-            colorIdx.append(np.round(np.mod(vecLD['orientations'][c], 180) / 180 * (numCols - 1) + 1))
-        cmap = plt.get_cmap('hsv', numCols)
+    name = property.lower()
+    _, values = _segment_values(vecLD, name)
+    cmap = colormaps["hsv" if name == "orientation" else "jet"].resampled(256)
+    if name == "orientation":
+        scaled = [np.mod(v, 180) / 180 for v in values]
     else:
-        warnings.warn('Unknown property: ' + property)
-        colorIdx = []
-        cmap = []
-    return colorIdx, cmap
+        logs = [np.log10(v + 1) for v in values]
+        if not any(v.size for v in logs):
+            return [np.empty(0, dtype=int) for v in logs], cmap
+        low = min(v.min() for v in logs if v.size)
+        high = max(v.max() for v in logs if v.size)
+        if name == "curvature" and 0.8 * high > low:
+            high *= 0.8
+        if high == low:
+            return [np.ones(v.size, dtype=int) for v in logs], cmap
+        scaled = [(v - low) / (high - low) for v in logs]
+
+    # Keep the original public index convention, including MATLAB's half-up
+    # rounding. Subtract one when using these as Matplotlib lookup indices.
+    return [np.floor(255 * np.clip(v, 0, 1) + 0.5).astype(int) + 1 for v in scaled], cmap
