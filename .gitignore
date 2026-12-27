@@ -1,1 +1,3 @@
-./MLVcode/__pycache__/
+__pycache__/
+.pytest_cache/
+contour_example.png

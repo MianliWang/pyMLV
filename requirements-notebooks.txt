@@ -1,0 +1,7 @@
+-r requirements.txt
+jupyterlab>=4
+opencv-python>=4.8.1.78
+seaborn>=0.13.2
+scikit-image>=0.22.0
+tabulate>=0.8.10
+tqdm>=4.65.0
