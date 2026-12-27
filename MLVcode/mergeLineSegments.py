@@ -1,75 +1,78 @@
 import numpy as np
-from getDistanceFromLineSegment import getDistanceFromLineSegment
-from computeLength import computeLength
 from scipy.spatial import KDTree
+
+from MLVcode.computeLength import _contours, _lengths, _new_drawing
+from MLVcode.getDistanceFromLineSegment import _straight_sections
+
+
+def _deduplicate(contours):
+    # Repeated vertices do not affect either nearest-neighbor test.
+    points = [lines.reshape(-1, 2) for lines in contours]
+    bounds = np.full((len(points), 4), np.nan)
+    for i, xy in enumerate(points):
+        if len(xy):
+            bounds[i] = np.r_[xy.min(axis=0), xy.max(axis=0)]
+
+    # Prefer longer contours, breaking ties in favor of the later contour
+    # as in the MATLAB two-contour case. A rejected duplicate must never
+    # remove the survivor, even when three or more copies overlap.
+    lengths = [length.sum() for length in _lengths(contours)]
+    pending = np.ones(len(points), dtype=bool)
+    keep = np.zeros(len(points), dtype=bool)
+    for i in sorted(range(len(points)), key=lambda k: (lengths[k], k), reverse=True):
+        if not pending[i]:
+            continue
+        pending[i] = False
+        keep[i] = True
+        # If either directed vertex distance reaches one pixel, the
+        # contours are distinct. Reject distant bounding boxes cheaply.
+        near = np.all(np.abs(bounds - bounds[i]) < 1, axis=1)
+        candidates = np.flatnonzero(pending & near)
+        if not len(candidates):
+            continue
+        tree = KDTree(points[i])
+        for j in candidates:
+            if (np.all(tree.query(points[j])[0] < 1)
+                    and np.all(KDTree(points[j]).query(points[i])[0] < 1)):
+                pending[j] = False
+    return [lines for lines, retain in zip(contours, keep) if retain]
 
 
 def removeDuplicatedContours(vecLD):
     """
-    Removes duplicated or overlapping contours from a vectorized line drawing.
+    Return a fresh drawing with overlapping contours removed.
 
-    Args:
-        vecLD (dict): Vectorized line drawing data structure with a 'contours' key.
-
-    Returns:
-        dict: Updated vectorized line drawing data structure with duplicated contours removed.
-        
-    -----------------------------------------------------
-    This function is part of the Mid Level Vision Toolbox:
-    http://www.mlvtoolbox.org
-
-    Python Implementation: Aravind Narayanan
-    Original MATLAB Implementation: Dirk Bernhardt-Walther
-    Copyright: Dirk Bernhardt-Walther
-    University of Toronto, Toronto, Ontario, Canada, 2024
-
-    Contact: dirk.walther@gmail.com
-    -----------------------------------------------------
+    For a duplicate, every vertex of each contour must be strictly less
+    than one pixel from a vertex of the other. Keep the longest candidate,
+    preferring the later contour on a tie. Emit survivors in input order.
     """
-    tempLD = computeLength(vecLD)
-    finalToBeRemoved = []
-    for i in range(vecLD['numContours']):
-        contour_i = vecLD['contours'][i]
-        XY_i = np.vstack((contour_i[:, :2], contour_i[-1, 2:]))
-        toBeRemoved = []
-        
-        for j in range(i + 1, vecLD['numContours']):
-            contour_j = vecLD['contours'][j]
-            XY_j = np.vstack((contour_j[:, :2], contour_j[-1, 2:]))
-            
-            tree_i = KDTree(XY_i)
-            tree_j = KDTree(XY_j)
-            
-            d_j, _ = tree_i.query(XY_j)
-            d_i, _ = tree_j.query(XY_i)
-            d = max(np.max(d_i), np.max(d_j))
-            
-            if d < 1:
-                toBeRemoved.append(j)
-                
-        if toBeRemoved:
-            toBeRemoved.append(i)
-            lengths = vecLD['contourLengths'][toBeRemoved]
-            maxInd = np.argmax(lengths)
-            finalToBeRemoved.extend([x for idx, x in enumerate(toBeRemoved) if idx != maxInd])
-    
-    # Update vecLD by removing duplicated contours
-    vecLD['contours'] = [c for idx, c in enumerate(vecLD['contours']) if idx not in finalToBeRemoved]
-    vecLD['numContours'] = len(vecLD['contours'])
-    
-    return vecLD
+    return _new_drawing(vecLD, _deduplicate(_contours(vecLD)))
 
-   
+
+def _merge_contour(lines, threshold):
+    if len(lines) < 2:
+        return lines
+    # Never join two disconnected runs by introducing a new line.
+    gaps = np.flatnonzero(np.any(lines[:-1, 2:] != lines[1:, :2], axis=1)) + 1
+    merged = []
+    for run in np.split(lines, gaps):
+        if len(run) == 1:
+            merged.append(run[0])
+            continue
+        points = np.vstack((run[:, :2], run[-1, 2:]))
+        for start, stop in _straight_sections(points, threshold):
+            merged.append(np.concatenate((points[start], points[stop - 1])))
+    return np.asarray(merged)
+
+
 def mergeLineSegments(vecLD, threshParam):
     """
-    Merges nearly collinear line segments within each contour of a vectorized line drawing.
-    
-    Args:
-        vecLD (dict): Vectorized line drawing with contours.
-        threshParam (float): Maximum distance threshold for merging line segments.
-        
-    Returns:
-        dict: Updated vectorized line drawing with merged contours.
+    Merge nearly collinear sections of each contour, then remove duplicates.
+
+    threshParam is the threshold in pixels for the mean perpendicular
+    distance of intermediate vertices to the line through the endpoints.
+    As in MATLAB, a final tail of at most two points joins the last section.
+    Return a fresh drawing without measurements from the old geometry.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -83,48 +86,8 @@ def mergeLineSegments(vecLD, threshParam):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-
-    for cc in range(vecLD['numContours'][0]):
-        curContour = vecLD['contours'][cc]
-        X = [curContour[:, 0], curContour[:, 2]]
-        Y = [curContour[:, 1], curContour[:, 3]]
-        XY = np.array([X, Y])
-
-        counter = 1
-        start = 1
-        n = len(XY[0][0])
-        t = start+2
-        toBeRemoved = {}
-        lineSegs = []
-        while t <= n:
-            t = start+2
-            stillStriaght = True
-            while stillStriaght:
-                segXY = XY[:, :, start:t] # Verify
-                d = getDistanceFromLineSegment(segXY)
-                if d > threshParam or t >= n:
-                    stillStriaght = False
-                    if n - t <= 1:
-                        t = n+1
-                    lineSegs.append([start, t-1]) # Verify
-                    toBeRemoved.append(np.arange(start+1, t-1)) # Verify
-                    counter = counter+1
-                    start = t - 1
-                else:
-                    t = t + 1
-        
-        startXY = np.zeros((len(lineSegs), 2))
-        endXY = np.zeros((len(lineSegs), 2))
-        for i in range(len(lineSegs)):
-            curLineSeg = lineSegs[i]
-            startXY[i, :] = curLineSeg[0] # Verify
-            endXY[i, :] = curLineSeg[-1] # Verify
-        curSeg = [startXY, endXY]
-        if len(curSeg) > 1:
-            vecLD['contours'][cc] = [startXY, endXY]
-
-        vecLD  = removeDuplicatedContours(vecLD)
-
-    return vecLD
-
-
+    threshold = float(np.asarray(threshParam).item())
+    if not np.isfinite(threshold) or threshold < 0:
+        raise ValueError("threshParam must be a finite nonnegative distance")
+    merged = [_merge_contour(lines, threshold) for lines in _contours(vecLD)]
+    return _new_drawing(vecLD, _deduplicate(merged))

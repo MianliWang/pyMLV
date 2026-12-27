@@ -1,24 +1,14 @@
 import numpy as np
 
+
 def getDistanceFromLineSegment(XY):
     """
-    Calculates the distance of each point in a set from a line segment.
+    Return the mean perpendicular distance of the interior points from
+    the line through the first and last rows of an N-by-2 point array.
 
-    This function computes the distance of all points in a given set from the line segment 
-    that connects the last point to the first point in the set. The set of points and the 
-    line segment are defined in 2D space.
-
-    Args:
-        XY (numpy.ndarray): An n x 2 array of xy coordinates, where each row represents 
-        a point in 2D space.
-
-    Returns:
-        numpy.ndarray: An array of distances, where each element is the distance of the 
-        corresponding point in XY from the line segment connecting the first and last points of XY.
-
-    Notes:
-    - The line segment is defined by the first and last points in the XY array.
-    - The distance is computed for each point in XY to this line segment.
+    The toolbox measures distance to the infinite line in pixels.
+    At most two points have no interior samples and return zero.
+    Coincident endpoints follow the MATLAB horizontal-line convention.
 
     -----------------------------------------------------
     This function is part of the Mid Level Vision Toolbox:
@@ -32,33 +22,37 @@ def getDistanceFromLineSegment(XY):
     Contact: dirk.walther@gmail.com
     -----------------------------------------------------
     """
-    if XY.shape[0] <=2:
-        d = 0
+    points = np.asarray(XY, dtype=float)
+    if points.size == 0:
+        return 0.0
+    if points.ndim != 2 or points.shape[1] != 2 or not np.isfinite(points).all():
+        raise ValueError("Expected finite N-by-2 coordinates")
+    if len(points) <= 2:
+        return 0.0
+
+    x0, y0 = points[0]
+    dx, dy = points[-1] - points[0]
+    x, y = points[1:-1].T
+    if dy == 0:
+        distances = np.abs(y - y0)
     else:
-        x1 = XY[0,0]
-        y1 = XY[0,1]
-        x2 = XY[-1,0]
-        y2 = XY[-1,1]
-        mx = x1-x2
-        my = y1-y2
-        a = 1
-        n = XY.shape[0]
-        total_d = 0
-        if my !=0:
-            b = -mx/my
-            c = -(x1+b*y1)
-
-            for i in range(1,n-1):
-                x0 = XY[i,0]
-                y0 = XY[i,1]
-                d = abs(a*x0+b*y0+c)/np.sqrt(a*a+b*b)
-                total_d = total_d + d
-        else:
-            for i in range(1,n-1):
-                y0 = XY[i,1]
-                total_d = total_d + abs(y0-y1)
-        d = total_d/(n-2)
-    
-    return d
+        # Keep MATLAB's operation order. At the threshold even a rounding
+        # difference can select a different starting point for the next fit.
+        b = -dx / dy
+        c = -(x0 + b * y0)
+        distances = np.abs(x + b * y + c) / np.sqrt(1 + b * b)
+    return float(np.cumsum(distances)[-1] / len(distances))
 
 
+def _straight_sections(points, threshold):
+    """Yield overlapping [start, stop) intervals as in MATLAB fitLineSegments."""
+    start = 0
+    while start + 2 < len(points):
+        end = start + 2
+        while end < len(points) - 2 and getDistanceFromLineSegment(points[start:end + 1]) <= threshold:
+            end += 1
+        # The toolbox folds a tail of at most two points into the final
+        # section, even if a bend in this tail exceeds the threshold.
+        stop = len(points) if end >= len(points) - 2 else end
+        yield start, stop
+        start = stop - 1
