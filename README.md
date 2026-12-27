@@ -7,8 +7,9 @@ Python version of the Mid-level Vision Toolbox (MLVToolbox) created by the BWLab
 
 The Mid-level Vision Toolbox (MLVToolbox) was created by the BWLab at the University of Toronto as a tool for researchers to extract structural properties of contours such as orientation, length, curvature and junctions present in images. MLVToolbox allows researchers to quantify the presence of perceptual organization cues such as mirror symmetry, ribbon symmetry, and taper symmetry using medial axis properties of contours in naturalistic images. MLVToolbox also provides researchers with a free and easy way to extract visual statistics that underlie our experience of surfaces, objects, scenes and even works of art. It will facilitate reproducible experimental stimulus sets using built-in functions that manipulate contours in images based on one or several mid-level vision properties. In addition, MLVToolbox offers several visualization functions for tracing contour orientations, lengths, curvature, junctions, as well as, medial axis properties on computer-generated and artist-generated line drawings. A contour extraction functionality helps users obtain computer-generated line drawings from real-world photographs. To encourage researcher's exploration of its potential, we have provided several example datasets produced using the MLVToolbox.
 
-This Python version now includes most of the functions required for demonstrations that retrieve contour features and the medial axis. The functions related to the TraceLineDrawing demo are in the final stages of testing. <br> 
-*_Please stay tuned for updates!_* 
+## Reproducing the fixes in this fork
+
+A 512-pixel line in drawing 57 can have length zero when its coordinates are read as unsigned integers. A second example shows how rotating a T changes its reported angle. The [validation notes](tests/VALIDATION.md) include both examples, the original revision, comparisons with native MATLAB and the limits of the numerical checks.
 
 ## Table of Contents
 - [Requirements](#Requirements)
@@ -21,26 +22,34 @@ This Python version now includes most of the functions required for demonstratio
 
 ## Requirements
 
-<!-- Write that there is a requirements.txt -->
-The pyMLV toolbox requires Python packages which can be installed using the requirements.txt file. To install the required packages, run the following command in the terminal:
+Use a fresh Python 3.12 environment and run the following commands from the repository root. The core functions and the non-interactive example only need `requirements.txt`.
 
-```pip3 install -r requirements.txt```
+```sh
+python -m pip install -r requirements.txt -c tests/constraints.txt
+python demos/contour_example.py --index 57
+```
 
 ## Usage
 
-The pyMLV toolbox is designed to be user-friendly and easy to use. The toolbox includes several demos that demonstrate the functionality of the toolbox. The demos are located in the `demos` folder. The demos are written in Jupyter notebooks and can be run in JupyterLab or Jupyter Notebook.
+The example saves `contour_example.png` with the junctions and the length-weighted orientation histogram. The drawing number is one-based. To work with a drawing directly, start from its coordinates and recompute measurements.
 
-To run the demos, follow these steps:
-1. Clone the repository to your local machine.
-2. Navigate to the `demos` folder.
-3. Open the desired demo in JupyterLab or Jupyter Notebook.
-4. Run the cells in the notebook to see the results.
+```python
+from MLVcode.load_mat import load_drawings
+from MLVcode.computeContourProperties import computeContourProperties
+from MLVcode.getContourPropertiesStats import getContourPropertiesStats
 
-The demos include the following:
-* [Demo_ContourFeatures](demos/getcontourfeatures_Single.ipynb): This demo shows how to extract contour features from an image, including orientation, length, curvature, and junctions.
-* [Demo_MedialAxis](demos/getMedialAxis.ipynb): This demo shows how to extract the medial axis of an image and visualize it.
+drawings = load_drawings("dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat")
+d = computeContourProperties(drawings[56])
+d, histograms, bins, names = getContourPropertiesStats(d)
+print(len(d["junctions"]))  # 57
+```
 
-Note: The medial axis demo at the moment needs the imgLD from the MATLAB version due the difference in the way rendering is done in Python and MATLAB. We are working on a solution to this issue.
+`load_drawings` drops cached measurements and preserves the drawing coordinates. Python contour and segment IDs start at zero. Use `load_mat` for the original stored fields, including MATLAB's one-based IDs.
+
+For tests and the full dataset check, see [Validation](tests/VALIDATION.md). For the original notebooks, install `python -m pip install -r requirements-notebooks.txt -c tests/constraints.txt` and open them from the `demos` directory in JupyterLab.
+
+- [Contour features](demos/getcontourfeatures_Single.ipynb) computes orientation, length, curvature and junction statistics.
+- [Medial axis](demos/getMedialAxis.ipynb) uses a bundled MATLAB rendering. The separate [Python pipeline](MLVcode/computeAllMATfromVecLD.py) can render a vector drawing directly. Pixel coverage, thinning and taper smoothing may differ across implementations.
 
 **Computing Medial Axis Properties**
 
@@ -54,7 +63,7 @@ Output:
 
 ## Datasets
 
-We include several data sets, alread processed as vectorized line drawings:
+We include several data sets, already processed as vectorized line drawings:
 
 * [TorontoScenes](dataSets/TorontoScenes/TorontoScenes_Readme.md) data set of 475 scene images
 * International Affective Picture System ([IAPS](dataSets/IAPS/IAPS_Readme.md))
