@@ -87,6 +87,15 @@ def test_zero_based_junctions_angle_ties_and_filter():
         getJunctionStats(ld)
 
 
+def test_roundoff_near_junction_bin_edge_preserves_measured_angles():
+    angles = [90 - np.spacing(360.), 90 + np.spacing(360.), 90 + 1e-10]
+    d = dict(numContours=2, contourLengths=[10, 20], junctions=[
+        dict(type="T", contourIDs=[0, 1], minAngle=x) for x in angles])
+    _, hist, _, _ = getJunctionStats(d)
+    assert_array_equal(hist[1], [0, 0, 0, 0, 0, 2, 1, 0])
+    assert [j["minAngle"] for j in d["junctions"]] == angles
+
+
 def test_diagonal_t_from_geometry():
     # The two diagonals have equal horizontal and vertical components.
     ld = dict(numContours=2, contours=[[1, 1, 11, 11], [6, 6, 11, 1]])
