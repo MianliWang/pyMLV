@@ -109,6 +109,32 @@ def test_squeezed_polyline_and_repeated_vertices():
     assert d["curvatures"][2].size == 0
 
 
+def test_positive_subpixel_steps_keep_their_turns_and_indices():
+    h = 2.0**-43
+    # Tiny first step, repeated point, then a 3-4-5 triangle direction.
+    lines = [[-h, 0, 0, 0], [0, 0, 0, 0], [0, 0, 4, 3]]
+    turn = np.degrees(np.arctan2(3.0, 4.0))
+    d = computeContourProperties(drawing(lines), "curvature")
+    assert_array_equal(d["lengths"][0][0], [h, 0, 5])
+    assert_allclose(d["curvatures"][0], [turn / h, 0, turn / 5], rtol=2e-15, atol=0)
+    # The final step shares the preceding turn but has its own denominator.
+    reversed_lines = np.asarray(lines)[::-1, [2, 3, 0, 1]]
+    out = computeCurvature(drawing(reversed_lines))
+    assert_array_equal(out["curvatures"][0], d["curvatures"][0][::-1])
+
+
+def test_short_step_turns_span_the_unsigned_half_circle():
+    angles = np.linspace(0, 180, 361)
+    h = 2.0**-43
+    contours = [[[-h, 0, 0, 0], [0, 0, np.cos(a), np.sin(a)]] for a in np.deg2rad(angles)]
+    d = computeCurvature(drawing(*contours))
+    observed = np.array(d["curvatures"])[:, 0] * h
+    assert_allclose(observed, angles, rtol=0, atol=1e-13)
+    # Subtracting orientations close to 360 degrees loses this turn entirely.
+    d = computeCurvature(drawing([[-h, 0, 0, 0], [0, 0, 1, h * 1e-4]]))
+    assert_allclose(d["curvatures"][0][0], np.degrees(1e-4), rtol=2e-15, atol=0)
+
+
 def test_reject_malformed_segments():
     with pytest.raises(ValueError, match="numContours"):
         computeLength({"numContours": 2, "contours": []})

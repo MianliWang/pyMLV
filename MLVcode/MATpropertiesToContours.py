@@ -1,10 +1,10 @@
 import numpy as np
 
 from MLVcode.computeLength import _contours
-from MLVcode.renderLinedrawing import _rasterize, _size
+from MLVcode.renderLinedrawing import _portable_indices, _rasterize, _size
 
 
-def MATpropertiesToContours(vecLD, MATpropertyImage, property):
+def MATpropertiesToContours(vecLD, MATpropertyImage, property, *, mode="python"):
     """
     Maps the MAT properties from the MATpropertyImage back onto the contours
     given by vecLD and stores the results for each contour in the vecLD data structure.
@@ -13,6 +13,8 @@ def MATpropertiesToContours(vecLD, MATpropertyImage, property):
         vecLD (dict): The vectorized line drawings data structure.
         MATpropertyImage (numpy.ndarray): Image with the MAT properties.
         property (str): Name of the property, which will be used to name the field inside vecLD.
+        mode (str): Match renderLinedrawing. "portable" takes one-based
+            MATLAB input coordinates. Returned NumPy indices stay zero-based.
 
     Returns:
         dict: The updated vecLD data structure with MAT properties mapped to each contour.
@@ -32,15 +34,21 @@ def MATpropertiesToContours(vecLD, MATpropertyImage, property):
     ratings = np.asarray(MATpropertyImage, dtype=float)
     if ratings.ndim != 2 or not ratings.size:
         raise ValueError("MATpropertyImage must be a nonempty 2-D array")
+    if mode not in ("python", "portable"):
+        raise ValueError("mode must be 'python' or 'portable'")
     source = _size(vecLD["imsize"])
     target = np.array(ratings.shape[::-1])
     contours = _contours(vecLD)
     means = np.full(len(contours), np.nan)
     values, xs, ys, scores = [], [], [], []
     for c, segments in enumerate(contours):
-        mask = _rasterize([segments], source, target)
         # Match MATLAB find order (columns first), retaining zero-based x/y.
-        x, y = np.nonzero(~mask.T)
+        if mode == "portable":
+            offsets = np.unique(_portable_indices(segments, source, target))
+            x, y = np.divmod(offsets, target[1])
+        else:
+            mask = _rasterize([segments], source, target)
+            x, y = np.nonzero(~mask.T)
         samples = ratings[y, x]
         valid = (samples != 0) & np.isfinite(samples)
         if np.any(valid):

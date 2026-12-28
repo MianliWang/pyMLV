@@ -84,7 +84,7 @@ def measurements(d):
     return fields
 
 
-def compare_reference(fields, ref, drawing, maxima, strict=False):
+def compare_reference(fields, ref, drawing, maxima):
     for key, values in fields.items():
         actual = np.asarray(values, dtype=float).ravel()
         expected = np.asarray(ref[key], dtype=float).ravel()
@@ -93,23 +93,7 @@ def compare_reference(fields, ref, drawing, maxima, strict=False):
             raise AssertionError(f"Nonfinite values in {context}")
         if actual.shape != expected.shape:
             raise AssertionError(f"{context}: {actual.shape} vs {expected.shape}")
-        # A near-coincident vertex can yield a curvature over 1e13 deg/px.
-        # Always report failures of the original absolute threshold. Only
-        # accept them on tiny segments if BOTH the relative error and the
-        # implied difference in turn angle are at roundoff scale.
-        if key == "curvatures" and not strict:
-            delta = np.abs(actual - expected)
-            for k in np.flatnonzero(delta > 1e-8):
-                length = fields["lengths"][k]
-                relative = delta[k] / abs(expected[k]) if expected[k] else np.inf
-                turn = delta[k] * length
-                print(f"{context}, segment {k+1}: length {length:.5g}, absolute error "
-                      f"{delta[k]:.8g}, relative {relative:.5g}, turn {turn:.5g} degrees")
-                if not (0 < length < 1e-10 and relative <= 64 * np.finfo(float).eps
-                        and turn < 1e-10):
-                    raise AssertionError(f"{context}: excessive curvature error")
-        else:
-            np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0, err_msg=context)
+        np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0, err_msg=context)
         error = np.max(np.abs(actual - expected), initial=0.0)
         maxima[key] = max(maxima.get(key, 0.0), float(error))
 
@@ -151,7 +135,7 @@ def main():
     parser.add_argument("reference", type=Path, help="Output of export_geometry_reference")
     parser.add_argument("--baseline", type=Path, help="Root of trusted original Python checkout")
     parser.add_argument("--strict", action="store_true",
-                        help="Require absolute error <= 1e-8 even for near-singular curvature")
+                        help="Accepted for compatibility. All fields now require absolute error <= 1e-8.")
     args = parser.parse_args()
 
     # Preserve the row-cell input layout and default SciPy integer storage
@@ -169,7 +153,7 @@ def main():
         raw = {key: sample[key] for key in ("numContours", "contours", "imsize")}
         d = computeContourProperties(dict(raw))
         fields = measurements(d)
-        compare_reference(fields, ref, i, maxima, args.strict)
+        compare_reference(fields, ref, i, maxima)
         totals.update(contours=len(fields["segmentCounts"]), segments=len(fields["lengths"]),
                       junctions=len(d["junctions"]), cuts=len(fields["segmentedSizes"]),
                       middle=len(fields["middleSizes"]), ends=len(fields["endsSizes"]),
@@ -182,8 +166,7 @@ def main():
                 print(f"Drawing {i}: added {delta['added']}, removed {delta['removed']}")
 
     engine = exported["engine"].item()
-    policy = "strict" if args.strict else "with relative and turn checks for near-zero segments"
-    print(f"Matched {len(refs)} drawings against {engine} (absolute tolerance 1e-8, {policy})")
+    print(f"Matched {len(refs)} drawings against {engine} (absolute tolerance 1e-8, strict)")
     print("Totals", dict(totals))
     print("Maximum absolute errors", maxima)
     if baseline:

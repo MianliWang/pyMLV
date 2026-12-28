@@ -4,7 +4,7 @@ from scipy.io import savemat
 from MLVcode.extract2DSkeletonFromBinaryImage import extract2DSkeletonFromBinaryImage
 
 
-def computeMAT(imgLD, threshold_angle=None, *, save_path=None):
+def computeMAT(imgLD, threshold_angle=None, *, save_path=None, mode="python"):
     """
     Extracts the Medial Axis Transform from a given line drawing image (imgLD) and returns its distance map,
     its average out flux (AOF) map, and the skeleton.
@@ -13,6 +13,8 @@ def computeMAT(imgLD, threshold_angle=None, *, save_path=None):
         imgLD (ndarray): Grayscale, RGB or RGBA image with black lines.
         threshold_angle (float, optional): Threshold on the object angle in degrees. The default flux threshold is 0.3 (about 28 degrees).
         save_path (optional): Write the output MAT-file only when a path is supplied.
+        mode: "python" keeps Zhang-Suen thinning. "portable" uses the
+            cross-language thinning rule and single-precision distance map.
 
     Returns:
         tuple: (mat, flux, skeleton, distances). The mat dictionary contains
@@ -41,7 +43,7 @@ def computeMAT(imgLD, threshold_angle=None, *, save_path=None):
         if not 0 <= threshold_angle <= 90:
             raise ValueError("threshold_angle must be between 0 and 90 degrees")
         threshold = 2 / np.pi * np.sin(np.deg2rad(threshold_angle))
-    flux, skeleton, distances, _ = extract2DSkeletonFromBinaryImage(image, threshold)
+    flux, skeleton, distances, _ = extract2DSkeletonFromBinaryImage(image, threshold, mode=mode)
     mat = {"skeleton": skeleton, "distance_map": distances, "AOF": flux}
     if save_path is not None:
         savemat(save_path, mat)

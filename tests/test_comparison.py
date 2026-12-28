@@ -5,13 +5,12 @@ import pytest
 from compare_geometry import compare_reference
 
 
-def test_near_zero_curvature_exception_only_applies_to_roundoff(capsys):
+def test_near_zero_curvature_uses_the_same_absolute_tolerance():
     fields = {"curvatures": [1e14 + 0.125], "lengths": [1e-13]}
     reference = {"curvatures": [1e14], "lengths": [1e-13]}
-    compare_reference(fields, reference, 1, {})
-    assert "absolute error" in capsys.readouterr().out
+    compare_reference(reference, reference, 1, {})
     with pytest.raises(AssertionError):
-        compare_reference(fields, reference, 1, {}, strict=True)
+        compare_reference(fields, reference, 1, {})
     for length, value in [(1.0, 1e14 + 0.125), (1e-13, 1e14 + 10),
                           (1e-11, 1e18 + 256), (0, 1e14 + 0.125), (1e-13, np.nan)]:
         bad = {"curvatures": [value], "lengths": [length]}

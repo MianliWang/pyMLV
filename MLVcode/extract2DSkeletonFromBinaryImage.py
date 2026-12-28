@@ -4,6 +4,7 @@ from scipy import ndimage
 from MLVcode.computeGradientVectorField import computeGradientVectorField
 from MLVcode.sample_sphere_2D import sample_sphere_2D
 from MLVcode.computeAOF import computeAOF
+from MLVcode._thinning import thin as _portable_thin
 
 
 # Zhang-Suen thinning with the eight neighbors numbered clockwise from north.
@@ -38,16 +39,17 @@ def _thin(mask):
             return result
 
 
-def extract2DSkeletonFromBinaryImage(binaryImage, threshold):
+def extract2DSkeletonFromBinaryImage(binaryImage, threshold, *, mode="python"):
     """
     Extracts a 2D skeleton from a binary image.
 
-    This implementation applies Zhang-Suen thinning to both the input lines
-    and the thresholded flux. Pixel choices can differ from MATLAB bwmorph.
+    Both thinning passes use the same rule. The default is Zhang-Suen.
 
     Args:
         binaryImage (numpy.ndarray): A 2-D mask with black (zero) lines on a nonzero background.
         threshold (float): A threshold value used in the skeletonization process.
+        mode: "portable" uses eight directional passes and float32 distances
+            for comparison with MATLAB. "python" retains the original behavior.
 
     Returns:
         tuple: A tuple (fluxImage, skeletonImage, distImage, thin_boundary) where:
@@ -89,13 +91,18 @@ def extract2DSkeletonFromBinaryImage(binaryImage, threshold):
         raise ValueError("binaryImage must be a nonempty 2-D image")
     if not np.isfinite(threshold) or threshold < 0:
         raise ValueError("threshold must be finite and nonnegative")
-    # A uniform mask has no boundary. In particular, thinning an all-black
-    # rectangle would otherwise invent a line through the image center.
-    thin_boundary = ~_thin(~image) if image.any() else image.copy()
+    if mode not in ("python", "portable"):
+        raise ValueError("mode must be 'python' or 'portable'")
+    thin = _portable_thin if mode == "portable" else _thin
+    # The default treats a solid black rectangle as having no boundary.
+    # MATLAB treats it as a foreground component and thins it as usual.
+    thin_boundary = ~thin(~image) if mode == "portable" or image.any() else image.copy()
     distances, indices = computeGradientVectorField(thin_boundary)
+    if mode == "portable":
+        distances = distances.astype(np.float32)
     samples = sample_sphere_2D(60)
     flux = computeAOF(distances, indices, samples, 1)
-    skeleton = _thin((flux > 0) & (flux >= threshold * len(samples)))
+    skeleton = thin((flux > 0) & (flux >= threshold * len(samples)))
 
     min_size = max(int(0.025 * max(image.shape)), 1)
     if min_size > 1:

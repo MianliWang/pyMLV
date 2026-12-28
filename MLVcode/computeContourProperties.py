@@ -49,7 +49,7 @@ def computeContourProperties(vecLD, whichProps=_PROPERTIES):
     if "length" in requested:
         _assign_lengths(vecLD, contours)
     if "curvature" in requested:
-        _assign_curvatures(vecLD)
+        _assign_curvatures(vecLD, contours)
     if "junctions" in requested:
         _assign_junctions(vecLD, contours)
     return vecLD
