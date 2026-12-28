@@ -16,7 +16,10 @@ def _deduplicate(contours):
     # Prefer longer contours, breaking ties in favor of the later contour
     # as in the MATLAB two-contour case. A rejected duplicate must never
     # remove the survivor, even when three or more copies overlap.
-    lengths = [length.sum() for length in _lengths(contours)]
+    # Match MATLAB's shortest-first accumulation. Reversing a contour
+    # must not break a true tie through floating-point reduction order.
+    lengths = [np.cumsum(np.sort(length))[-1] if length.size else 0.0
+               for length in _lengths(contours)]
     pending = np.ones(len(points), dtype=bool)
     keep = np.zeros(len(points), dtype=bool)
     for i in sorted(range(len(points)), key=lambda k: (lengths[k], k), reverse=True):

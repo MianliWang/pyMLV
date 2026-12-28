@@ -147,13 +147,22 @@ def main():
         raise ValueError("Expected equal, nonzero drawing counts")
     baseline = baseline_function(args.baseline) if args.baseline else None
     maxima = {}
+    failures = Counter()
     totals, changes, affected = Counter(), Counter(), Counter()
     for i, (sample, ref) in enumerate(zip(samples, refs), 1):
         # Explicitly omit all previously stored measurements.
         raw = {key: sample[key] for key in ("numContours", "contours", "imsize")}
         d = computeContourProperties(dict(raw))
         fields = measurements(d)
-        compare_reference(fields, ref, i, maxima)
+        # Complete the file even on a discrepancy. Keep the first failing
+        # drawing for each field in the log without hiding later failures.
+        for key, value in fields.items():
+            try:
+                compare_reference({key: value}, ref, i, maxima)
+            except AssertionError as exc:
+                if not failures[key]:
+                    print(f"{args.data.name} {exc}", flush=True)
+                failures[key] += 1
         totals.update(contours=len(fields["segmentCounts"]), segments=len(fields["lengths"]),
                       junctions=len(d["junctions"]), cuts=len(fields["segmentedSizes"]),
                       middle=len(fields["middleSizes"]), ends=len(fields["endsSizes"]),
@@ -165,6 +174,8 @@ def main():
             if delta["added"] or delta["removed"]:
                 print(f"Drawing {i}: added {delta['added']}, removed {delta['removed']}")
 
+    if failures:
+        raise AssertionError(f"{args.data.name} failing drawings by field {dict(failures)}")
     engine = exported["engine"].item()
     print(f"Matched {len(refs)} drawings against {engine} (absolute tolerance 1e-8, strict)")
     print("Totals", dict(totals))

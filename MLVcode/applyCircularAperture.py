@@ -41,34 +41,50 @@ def applyCircularAperture(vecLD, radius=None):
     center = size / 2
     if radius is None:
         radius = size.min() / 2
-    if not np.isscalar(radius) or not np.isfinite(radius) or radius < 0:
+    if not np.isscalar(radius) or not np.isrealobj(radius) or not np.isfinite(radius) or radius < 0:
         raise ValueError("radius must be finite and nonnegative")
+    r2 = float(radius) * float(radius)
+    if r2 == 0:
+        return _new_drawing(vecLD, [])
+    boundary_tol = 8 * np.spacing(r2)
     result = []
     for lines in _contours(vecLD):
         current = []
         for row in lines:
             a, b = row[:2], row[2:]
-            length = np.hypot(*(b - a))
-            if not length:
+            d = b - a
+            dd = d[0] * d[0] + d[1] * d[1]
+            if dd == 0:
                 continue
-            # Project the center onto the infinite line. Intersect the
-            # chord with the segment even when both endpoints lie outside.
-            unit = (b - a) / length
-            offset = center - a
-            across = abs(offset[0] * unit[1] - offset[1] * unit[0])
-            if across >= radius:
-                continue
-            along = offset @ unit
-            half = np.sqrt((radius - across) * (radius + across))
-            start, end = max(0, along - half), min(length, along + half)
-            if end - start <= 8 * np.spacing(max(1.0, length)):
-                continue
-            first = a if np.hypot(*(a - center)) <= radius else a + start * unit
-            last = b if np.hypot(*(b - center)) <= radius else a + end * unit
-            if current and not np.array_equal(current[-1][2:], first):
+            p, q = a - center, b - center
+            da = p[0] * p[0] + p[1] * p[1] - r2
+            db = q[0] * q[0] + q[1] * q[1] - r2
+            outside_a, outside_b = da > boundary_tol, db > boundary_tol
+            # Join only at an original, visible vertex. Check before skipping
+            # invisible segments, which may lead back to the same boundary.
+            if current and (outside_a or not np.array_equal(current[-1][2:], a)):
                 result.append(current)
                 current = []
-            current.append(np.concatenate([first, last]))
+            if outside_a or outside_b:
+                # An endpoint on the circle facing out has no visible length.
+                if ((da >= -boundary_tol and p[0] * d[0] + p[1] * d[1] >= 0)
+                        or (db >= -boundary_tol and q[0] * d[0] + q[1] * d[1] <= 0)):
+                    continue
+                # Avoid a rounded unit vector turning a tangent into a chord.
+                cross = p[0] * d[1] - p[1] * d[0]
+                disc = r2 * dd - cross * cross
+                if disc <= 8 * np.spacing(r2 * dd):
+                    continue
+                foot = center + (cross / dd) * np.array([d[1], -d[0]])
+                half = (np.sqrt(disc) / dd) * d
+                if outside_a:
+                    a = foot - half
+                if outside_b:
+                    b = foot + half
+            current.append(np.concatenate([a, b]))
+            if outside_b:
+                result.append(current)
+                current = []
         if current:
             result.append(current)
     return _new_drawing(vecLD, result)
