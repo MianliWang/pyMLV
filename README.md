@@ -49,7 +49,7 @@ print(len(d["junctions"]))  # 57
 For tests and the full dataset check, see [Validation](tests/VALIDATION.md). For the original notebooks, install `python -m pip install -r requirements-notebooks.txt -c tests/constraints.txt` and open them from the `demos` directory in JupyterLab.
 
 - [Contour features](demos/getcontourfeatures_Single.ipynb) computes orientation, length, curvature and junction statistics.
-- [Medial axis](demos/getMedialAxis.ipynb) uses a bundled MATLAB rendering. The separate [Python pipeline](MLVcode/computeAllMATfromVecLD.py) can render a vector drawing directly. Pixel coverage, thinning and taper smoothing may differ across implementations.
+- [Medial axis](demos/getMedialAxis.ipynb) uses a bundled MATLAB rendering. The separate [Python pipeline](MLVcode/computeAllMATfromVecLD.py) can render a vector drawing directly. For the one-based drawings in the MAT files, use `mode="portable"` in both `renderLinedrawing` and `computeMAT` to reproduce the tested MATLAB pixel conventions. See the [code example, measured differences and scope](tests/VALIDATION.md#rendering-and-medial-axes).
 
 **Computing Medial Axis Properties**
 

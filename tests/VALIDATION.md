@@ -1,6 +1,6 @@
 # Recomputing angles and lengths in pyMLV
 
-This fork compares [the original Python code](https://github.com/bwlabToronto/pyMLV/tree/14b3183b91146b1021eb7ef97db75ad703b06832) with [the tested revision](https://github.com/MianliWang/pyMLV/tree/a2024d72831bbc2e9d52d4ce5661dce8f8488110). The examples below use the original coordinates. Both implementations recompute measurements without consulting stored junctions. These checks test numerical behavior. They do not measure perceptual accuracy.
+This fork compares [the original Python code](https://github.com/bwlabToronto/pyMLV/tree/14b3183b91146b1021eb7ef97db75ad703b06832) with [the tested revision](https://github.com/MianliWang/pyMLV/tree/7984e9a7a1ae935b54adfa468ba49497033e70be). The examples below use the original coordinates. Both implementations recompute measurements without consulting stored junctions. These checks test numerical behavior. They do not measure perceptual accuracy.
 
 ## A 512-pixel stem can disappear
 
@@ -67,9 +67,7 @@ For the Python comparison, [compare_geometry.py](compare_geometry.py) keeps the 
 
 ## Independent checks and comparisons
 
-[Python CI](https://github.com/MianliWang/pyMLV/actions/runs/52160241897) ran 146 tests with warnings treated as errors, generated the example figure and executed both original notebooks on Python 3.12. The tests include analytic geometry, input shape and dtype, contour splitting, length conservation, histogram bins, table output, model prediction and rendering. The [file-level check](check_dataset.py) independently recomputed each drawing and compared [four totals per file](matlab_counts.csv) against a [native MATLAB run](https://github.com/MianliWang/MLV_toolbox/actions/runs/52157865527/job/161283615103) preceding the final angular tie rules. All 30 files matched. These totals alone cannot detect differences in label assignments.
-
-A [separate per-drawing run](https://github.com/MianliWang/MLV_toolbox/actions/runs/52160821278/job/161293083890) used the final angular rules. MATLAB exported fresh statistics for all 30 files. Python recomputed the same 29 fields for each of the 3,017 drawings. Every comparison passed at absolute tolerance 10⁻⁸. The largest absolute difference was about 1.09 × 10⁻¹⁰. The [workflow](https://github.com/MianliWang/MLV_toolbox/blob/7c979fdc354cf2e38071ac01e3a877c127c81919/.github/workflows/all-statistics.yml) lists the exact inputs and commands. Detailed segment-by-segment geometry checks below cover the 260 objects.
+[Python 3.12 CI](https://github.com/MianliWang/pyMLV/actions/runs/52247237970) passed 183 tests with warnings treated as errors, executed both notebooks and checked the [per-file totals](matlab_counts.csv). [MATLAB R2025b Update 7](https://github.com/MianliWang/MLV_toolbox/actions/runs/52247263299/job/161570097094) independently recomputed the same counts. The [validation checkout](https://github.com/MianliWang/MLV_toolbox/tree/a2feda4b24c8091e7cb798194e7ddb6b39e3bbe1) and [MATLAB fix](https://github.com/MianliWang/MLV_toolbox/tree/d25f9d96f9210b09467cfd097d9836589aae00c5) use identical toolbox sources.
 
 | Dataset | Drawings | Contours | Segments | Junctions |
 |---|---:|---:|---:|---:|
@@ -80,24 +78,49 @@ A [separate per-drawing run](https://github.com/MianliWang/MLV_toolbox/actions/r
 | Toronto Scenes | 475 | 143,343 | 585,249 | 90,038 |
 | Total | 3,017 | 678,573 | 2,284,239 | 394,883 |
 
-[Cross-language CI](https://github.com/MianliWang/MLV_toolbox/actions/runs/52160264166/job/161291293872) paired pyMLV with [MATLAB R2025b Update 7](https://github.com/MianliWang/MLV_toolbox/tree/cc157d377ea667f8832d0e2826860757eaeeab69). The 260 drawings used the same MAT file in both checkouts (Git blob `8a68591a2ca865aa1b54283c31657789f1ff345d`). A local Windows R2025b Update 4 run supplied a second reference.
+### Geometry and statistics
 
-- **Geometry** covers 26 fields including junction positions, IDs, types, gaps, cuts, rotations, clipping and merging. Junction positions, memberships and labels agreed exactly. The maximum angular gap error was below 1.5 × 10⁻¹³° in both runs. The absolute tolerance is 10⁻⁸, with the curvature exception below.
-- **Statistics** covers 29 fields, including per-contour arrays, global histograms, bin coordinates and averages. Maximum absolute difference was 1.10 × 10⁻¹¹ or less on the 260 objects. Undefined averages must agree as NaN. All other values use a fixed absolute tolerance of 10⁻⁸.
-- **Medial axis** uses a shared 19 × 29 distance field, nearest-pixel indices and normals for two flux arrays. A separate branch tests parallelism, separation and mirror scores. Maximum absolute difference over these five arrays was below 1.5 × 10⁻¹⁴. Rasterization, nearest-pixel tie choices and skeleton thinning can differ. Python taper uses three-point smoothing. Full pixel-level agreement has not been demonstrated.
+Both languages started from vector coordinates and discarded cached measurements. All 30 files passed both checks. Each numeric field uses an absolute tolerance of 10⁻⁸ with zero relative tolerance. Undefined averages must agree as NaN.
 
-### Where a strict absolute comparison fails
+| Test | Coverage | Maximum absolute difference |
+|---|---|---:|
+| [Geometry](https://github.com/MianliWang/MLV_toolbox/actions/runs/52247263332) | 26 fields on 3,017 drawings | 1.82 × 10⁻¹² |
+| Curvature alone | 2,284,239 segments | 1.28 × 10⁻¹³ |
+| Junction positions, labels and memberships | 394,883 junctions | 0 |
+| [Statistics](https://github.com/MianliWang/MLV_toolbox/actions/runs/52247263212) | 29 fields on 3,017 drawings | 1.10 × 10⁻¹⁰ or less |
 
-Near-coincident vertices can produce very large curvature in degrees per pixel. In the Windows run, four segments exceeded the absolute threshold. Segment numbers here are flattened within each drawing, starting at one.
+Earlier Windows comparisons failed the absolute curvature test in drawings 9, 27, 140 and 144. The 260 objects include 19 positive lengths below 10⁻⁸ pixels. Both versions retain these steps. Below 2⁻¹⁶ pixels they evaluate the turn from scaled dot and determinant terms in a fixed operation order. This avoids subtracting rounded orientations before dividing by a very small length. The [comparator](compare_geometry.py) now applies the same absolute test to every segment, including those 19. The old `--strict` flag is accepted for compatibility. Extremely large curvature at tiny steps still warrants caution in analysis.
 
-| Drawing | Segment | Length (px) | Absolute error (°/px) | Relative error |
-|---:|---:|---:|---:|---:|
-| 9 | 166 | 3.2155 × 10⁻¹³ | 0.087890625 | 6.03 × 10⁻¹⁵ |
-| 27 | 145 | 1.1369 × 10⁻¹³ | 0.25 | 8.44 × 10⁻¹⁶ |
-| 140 | 268 | 1.1369 × 10⁻¹³ | 0.0625 | 1.45 × 10⁻¹⁶ |
-| 144 | 97 | 2.2737 × 10⁻¹³ | 0.125 | 1.83 × 10⁻¹⁵ |
+The [first expanded run](https://github.com/MianliWang/MLV_toolbox/actions/runs/52246030169) exposed three issues outside the object subset. Circular clipping now distinguishes an actual join from a path that leaves the disk and retraces its steps. In deduplication, a rejected contour can no longer eliminate the last representative of a group. Both versions prioritize greater length, then the later index, and split paths at pen lifts. MATLAB now retains a loop that ends at a previously visited junction. [Regression tests](test_aperture_parity.py) cover tangency, outward contacts and subpixel chords.
 
-On Linux the affected drawings were 9, 140 and 144. The 260 objects contain 19 positive segment lengths below 10⁻⁸ pixels. The comparator prints every discrepancy exceeding the absolute threshold. It permits one only for positive lengths below 10⁻¹⁰ pixels when relative error is at most 64 double-precision machine epsilons and the implied turn error (absolute difference times segment length) is below 10⁻¹⁰°. The measured curvature is preserved. Use `--strict` to disable the exception and reproduce the absolute-only failure. Treat individual curvature values on nearly coincident vertices with caution.
+### Rendering and medial axes
+
+Python's **optional** `mode="portable"` uses one-based input coordinates, one-pixel strokes and eight directional thinning passes. Use it for both rendering and extraction. Defaults remain Pillow with zero-based coordinates and Zhang–Suen thinning. Python array indices remain zero-based in both modes.
+
+```python
+from MLVcode.load_mat import load_drawings
+from MLVcode.renderLinedrawing import renderLinedrawing
+from MLVcode.computeMAT import computeMAT
+
+d = load_drawings("dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat")[56]
+image = renderLinedrawing(d, mode="portable")
+mat, flux, skeleton, distance = computeMAT(image, mode="portable")
+print(image.shape, skeleton.sum())  # (1576, 2248) 11482
+```
+
+The [pixel comparison](https://github.com/MianliWang/MLV_toolbox/actions/runs/52247263310) used the native MATLAB renderer (`insertShape`, black on white, no smoothing), `bwmorph`, `bwdist` and area opening. [MATLAB](export_pixel_reference.m) and [Python](compare_pixels.py) rendered from the same source vectors independently. The exporter batches opaque strokes and checks the unbatched result on the first drawing of every file at each size. Original-size black pixel indices encode the entire binary mask. No image registration or spatial tolerance was used.
+
+| Output | Drawings | Pixels per field | Result |
+|---|---:|---:|---|
+| Original-size rendering | 3,017 | 1,992,949,510 | Exact |
+| Rendering, thinned boundary, single-precision distance and skeleton at 96 px on the long side | 3,017 | 21,151,872 | Exact |
+| Summed outward flux at that same scale | 3,017 | 21,151,872 | Maximum absolute error 2.85 × 10⁻¹⁴ or less |
+
+The reduced masks contain 1,828,798 skeleton pixels. The default extraction uses a flux threshold of 0.3 over 60 samples. The flux tolerance is 10⁻⁹. See [results per file](pixel_results.csv). MATLAB also checked its own toolbox-independent mode against native functions on the first three reduced drawings per file. The [original-size check](https://github.com/MianliWang/MLV_toolbox/actions/runs/52246498099) compared both MATLAB modes and Python on **five** examples only, one per dataset. All five skeletons and distance maps matched exactly. This earlier check used the same rasterization and extraction sources. It used drawing 57 of Snodgrass and Vanderwart, drawing 11 of mountains, and drawing 1 in high ceiling and the first IAPS and OASIS files.
+
+On Windows, MATLAB R2025b Update 4 in portable mode independently reproduced the 260 objects at both rendering scales and the reduced medial axes, plus the full-size transform for object 57. As a control, [compare_modes.py](compare_modes.py) on the 260 reduced drawings found 88,687 raster and 46,325 skeleton pixels differing between Python defaults and portable mode. Holding the portable raster fixed left 17,423 differing skeleton pixels. These differences depend on coordinate and thinning conventions.
+
+A [separate formula check](https://github.com/MianliWang/MLV_toolbox/actions/runs/52247263394) reused a 19 × 29 distance field and boundary indices for two flux arrays, plus a branch for parallelism, separation and mirror scores. Maximum absolute error across the five arrays was below 2.2 × 10⁻¹⁴. Branch tracing, taper smoothing and downstream score maps have no general pixel-equivalence claim. The comparison does not establish accuracy against human labels or results for untested line widths and antialiasing.
 
 ## Reproduce the runs
 
@@ -110,7 +133,7 @@ python demos/contour_example.py --index 57
 python -W error tests/check_dataset.py --workers 3
 ```
 
-For the cross-language check, place a checkout of [the tested MATLAB code](https://github.com/MianliWang/MLV_toolbox/tree/82bb59beac1c746b7b9c1498a3c59296a3c0b0b4) beside this repository under `MLV_toolbox`. Start a fresh MATLAB session in the **pyMLV** root with Image Processing Toolbox and Statistics and Machine Learning Toolbox available. Choose unused output filenames.
+For the cross-language check, place a checkout of [the tested MATLAB code](https://github.com/MianliWang/MLV_toolbox/tree/d25f9d96f9210b09467cfd097d9836589aae00c5) beside this repository under `MLV_toolbox`. Start a fresh MATLAB session in the **pyMLV** root with Image Processing Toolbox, Computer Vision Toolbox and Statistics and Machine Learning Toolbox available. Choose unused output filenames.
 
 ```matlab
 addpath(fullfile(pwd,'..','MLV_toolbox','MLVcode'),fullfile(pwd,'tests'))
@@ -118,6 +141,7 @@ data = fullfile(pwd,'dataSets','Snodgrass_Vanderwart','Snodgrass_Vanderwart.mat'
 export_geometry_reference(data,'geometry_reference.mat')
 export_stats_reference(data,'stats_reference.mat')
 export_medial_reference('medial_reference.mat')
+export_pixel_reference(data,'reference_pixels','native')
 ```
 
 Run these commands from the same directory.
@@ -126,13 +150,11 @@ Run these commands from the same directory.
 python tests/compare_geometry.py dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat geometry_reference.mat
 python tests/compare_stats.py dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat stats_reference.mat
 python tests/compare_medial.py medial_reference.mat
+python tests/compare_pixels.py dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat reference_pixels
+python tests/compare_modes.py dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat
 ```
 
-The stricter diagnostic stops at the first excessive absolute difference, drawing 9 in the reported runs.
-
-```sh
-python tests/compare_geometry.py dataSets/Snodgrass_Vanderwart/Snodgrass_Vanderwart.mat geometry_reference.mat --strict
-```
+For base MATLAB, change the last export's mode to `'portable'` in a fresh directory. The last two Python commands then compare the portable implementations and quantify the effect of the default Python conventions. The five-array `export_medial_reference` check still needs the original toolboxes. Each pixel export creates one MAT file per drawing. Use a separate directory per input file.
 
 To reproduce the before/after counts, make a separate worktree of the trusted original Python revision. The optional baseline flag imports and runs that code.
 
